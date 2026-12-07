@@ -24,7 +24,7 @@ type Message = {
   at: string;
   state?: string;
 };
-type Conversation = { topic: Topic; messages: Message[]; version: string };
+type Conversation = { topic: Topic; recipient: string; messages: Message[]; version: string };
 const base = "/tableau-de-bord?onglet=messages";
 export const conversationHref = (id: string) =>
   base + "&conversation=" + encodeURIComponent(id);
