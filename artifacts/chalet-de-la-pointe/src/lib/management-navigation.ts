@@ -2,6 +2,7 @@ import {
   BookOpen,
   CalendarRange,
   House,
+  Mail,
   ShieldCheck,
   UsersRound,
 } from "lucide-react";
@@ -48,6 +49,7 @@ export function managementLinks(
     ...(managesStays(user)
       ? [{ id: "blogue" as const, label: "Gestion du blogue", icon: BookOpen }]
       : []),
+    ...(managesStays(user) ? [{ id: "messages" as const, label: "Messages", icon: Mail }] : []),
     ...(user.isAdmin
       ? [{ id: "chalet" as const, label: "Réglages du chalet", icon: House }]
       : []),

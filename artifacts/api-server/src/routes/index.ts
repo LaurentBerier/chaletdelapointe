@@ -12,6 +12,7 @@ import calendarRouter from "./calendar.js";
 import adminRouter from "./admin.js";
 import { loadUser } from "../middlewares/auth.js";
 import { requireDatabase } from "../middlewares/database.js";
+import reservationMessages from "./reservation-messages.js";
 import contactRouter from "./contact.js";
 
 const router: IRouter = Router();
@@ -38,6 +39,7 @@ router.use(loadUser);
 router.use(community);
 router.use(blogComments);
 router.use(management);
+router.use(reservationMessages);
 router.use(reviewsRouter);
 router.use(propertiesRouter);
 router.use(reservationsRouter);

@@ -1,3 +1,4 @@
+import { conversationHref } from "./reservation-messages";
 import {
   relationshipLabel,
   type Relationship,
@@ -1113,6 +1114,7 @@ function AdminStay({ s, name }: { s: Stay; name?: string }) {
           </div>
         </form>
       )}
+      {managesStays(user) && <Link className="text-link" href={conversationHref(s.id)}>Ouvrir la conversation</Link>}
       <AdminCancelStay stay={s} name={name} />
       {op.feedback}
     </details>

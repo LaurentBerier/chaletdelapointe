@@ -1,3 +1,5 @@
+import { isDatabaseConfigured } from "../../../../lib/db/src/index.js";
+import { recordGuestMessage, resendKey } from "../lib/reservation-mail.js";
 import { createHash } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { chaletEmail } from "../../../../lib/shared/chalet-email.mjs";
@@ -8,23 +10,6 @@ const unavailable =
 // Best-effort burst protection per server instance; the honeypot also catches bots.
 const attempts = new Map<string, { count: number; expires: number }>();
 const windowMs = 10 * 60 * 1000;
-
-function resendKey() {
-  if (process.env.RESEND_API_KEY) return process.env.RESEND_API_KEY;
-  // The chalet already uses a Resend sending key for its reservation emails.
-  try {
-    const smtp = new URL(process.env.SMTP_URL || "");
-    if (
-      smtp.hostname === "smtp.resend.com" &&
-      decodeURIComponent(smtp.username) === "resend"
-    ) {
-      return decodeURIComponent(smtp.password);
-    }
-  } catch {
-    /* Missing or invalid SMTP configuration. */
-  }
-  return undefined;
-}
 
 router.post("/contact", async (req, res) => {
   res.set("Cache-Control", "no-store");
@@ -163,6 +148,16 @@ router.post("/contact", async (req, res) => {
       return;
     }
     req.log?.info({ emailId: result.id }, "Contact email accepted by Resend");
+    if (isDatabaseConfigured) {
+      try {
+        await recordGuestMessage({
+          source: "contact/"+requestId+"/"+fingerprint, email: email.toLowerCase(), name,
+          subject: "Demande de "+name, body: dates ? "Dates souhaitées : "+dates+"\n\n"+message : message,
+        });
+      } catch {
+        req.log?.warn({emailId: result.id}, "Contact delivered by email but not recorded in Messages");
+      }
+    }
     res.json({ success: true });
   } catch {
     req.log?.warn("Contact email delivery could not be confirmed");
