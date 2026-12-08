@@ -579,3 +579,9 @@
 .mail-import label { position: relative; cursor: pointer; width: fit-content; }
 .mail-import input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .mail-import label:focus-within { outline: 2px solid var(--primary); outline-offset: 3px; }
+
+.mail-unread-badge { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 1.35rem; height: 1.35rem; padding: 0 .35rem; border-radius: 999px; background: #a83530; color: white; font-size: .72rem; font-weight: 700; line-height: 1; }
+.mail-row-unread { border-inline-start: 3px solid #a83530; background: #fffaf2; }
+.mail-mailboxes { display: flex; flex-wrap: wrap; gap: .5rem; }
+.mail-mailboxes button { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; padding: .55rem .85rem; border: 1px solid #c5d2c1; border-radius: .5rem; font-size: .85rem; }
+.mail-mailboxes button[aria-pressed=true] { background: #e3eddf; border-color: #4b7564; font-weight: 650; }

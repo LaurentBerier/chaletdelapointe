@@ -1,6 +1,7 @@
 import { decodeWords } from "postal-mime";
 import addressParser from "nodemailer/lib/addressparser/index.js";
 import { mailbox, type GuestMessage } from "./reservation-mail.js";
+import { mailboxes, type Mailbox } from "../../../../lib/shared/mailboxes.js";
 
 export interface ReceivedMail {
   from?: string;
@@ -37,6 +38,22 @@ export function isReservationRecipient(
       addresses(v).some((a) =>
         [mailbox, destination].includes(a.address.toLowerCase()),
       ),
+  );
+}
+
+export function recipientMailboxes(
+  values: unknown[],
+  destinations: Partial<Record<Mailbox, string>> = {},
+): Mailbox[] {
+  const recipients = values.flatMap((v) =>
+    typeof v === "string"
+      ? addresses(v).map((a) => a.address.toLowerCase())
+      : [],
+  );
+  return (Object.keys(mailboxes) as Mailbox[]).filter((box) =>
+    [mailboxes[box].address, destinations[box]?.trim().toLowerCase()].some(
+      (address) => address && recipients.includes(address),
+    ),
   );
 }
 

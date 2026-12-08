@@ -1,4 +1,5 @@
 import { managementLinks, panelHref } from "@/lib/management-navigation";
+import { UnreadBadge, useUnreadMessages } from "./unread-messages";
 import React, { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
@@ -19,6 +20,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountOpen,setAccountOpen]=useState(false);
   const { isAuthenticated, user, logout } = useAuth();
+  const unread = useUnreadMessages();
 
   const staffLinks = managementLinks(user);
   const personalLinks = user?.accountStatus === "approved"
@@ -28,6 +30,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <p className="eyebrow">Administration</p>
     {staffLinks.map(link => <Link key={link.id} href={panelHref(link.id)} onClick={() => { setMobileMenuOpen(false); setAccountOpen(false); }}>
       <link.icon size={16} aria-hidden="true" />{link.label}
+      {link.id === "messages" && <UnreadBadge count={unread} />}
     </Link>)}
   </div>;
   const isHome = location === "/";
@@ -89,7 +92,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
             {isAuthenticated ? (
               <div className="relative" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setAccountOpen(false);}} onKeyDown={e=>{if(e.key==="Escape")setAccountOpen(false);}}>
-              <button aria-expanded={accountOpen} className={"account-trigger "+textColor} onClick={()=>setAccountOpen(v=>!v)}><User size={15}/><span>{user?.name}</span><ChevronDown size={15}/></button>
+              <button aria-expanded={accountOpen} className={"account-trigger "+textColor} onClick={()=>setAccountOpen(v=>!v)}><User size={15}/><span>{user?.name}</span><UnreadBadge count={unread}/><ChevronDown size={15}/></button>
               {accountOpen&&<div className="account-pop"><p className="eyebrow">Mon espace</p>{personalLinks.map(([id,label])=><Link key={id} onClick={()=>setAccountOpen(false)} href={"/tableau-de-bord?onglet="+id}>{label}</Link>)}{staffMenu}<button onClick={()=>{setAccountOpen(false);void logout();}}>Déconnexion</button></div>}</div>
             ) : (
               <Link
@@ -108,12 +111,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
           {/* Mobile toggle */}
           <button
-            className={`lg:hidden p-2 -mr-2 transition-colors ${headerTransparent ? "text-white" : "text-foreground"}`}
+            className={`lg:hidden p-2 -mr-2 inline-flex items-center gap-2 transition-colors ${headerTransparent ? "text-white" : "text-foreground"}`}
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             data-testid="button-mobile-menu"
             aria-label="Menu principal" aria-expanded={mobileMenuOpen}
           >
             {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
+            <UnreadBadge count={unread} />
           </button>
         </div>
       </header>

@@ -14,7 +14,7 @@ await build({
     contents: `
     export {default as router} from "../src/routes/reservation-messages.ts";
     export {receiveReservationMail} from "../src/routes/incoming-reservation-mail.ts";
-    export {normalizeReceivedMail,isReservationRecipient} from "../src/lib/received-mail.ts";
+    export {normalizeReceivedMail,isReservationRecipient,recipientMailboxes} from "../src/lib/received-mail.ts";
     export {recordGuestMessage} from "../src/lib/reservation-mail.ts";
     export {pool} from "../../../lib/db/src/index.ts";
   `,
@@ -33,6 +33,7 @@ const {
   receiveReservationMail,
   normalizeReceivedMail,
   isReservationRecipient,
+  recipientMailboxes,
   recordGuestMessage,
   pool,
 } = await import(pathToFileURL(bundle).href);
@@ -49,6 +50,7 @@ process.env.RESERVATION_MAIL_WEBHOOK_SECRET =
 process.env.RESERVATION_MAIL_READ_KEY = "test-only";
 process.env.RESERVATION_MAIL_INBOUND_ADDRESS =
   "reservations@chalet.example.test";
+process.env.ADMIN_MAIL_INBOUND_ADDRESS = "admin@chalet.example.test";
 process.env.RESEND_API_KEY = "test-only";
 let incoming = {},
   sent = [];
@@ -129,6 +131,44 @@ assert.equal(
   400,
 );
 assert.equal((await webhook(false)).code, 401);
+for (const [method, path, body] of [
+  ["GET", "/unread", {}],
+  ["GET", "/" + stay, {}],
+  ["POST", "/" + stay + "/read", { version: "1" }],
+  ["POST", "/" + stay + "/replies", { body: "Bonjour" }],
+  ["POST", "/" + stay + "/link", { reservationId: otherStay }],
+]) {
+  assert.equal((await route(method, path, body, null)).code, 401);
+  assert.equal(
+    (
+      await route(method, path, body, {
+        isAdmin: false,
+        isReservationAdmin: false,
+      })
+    ).code,
+    403,
+  );
+}
+assert.deepEqual(recipientMailboxes(["Admin <ADMIN@chaletdelapointe.com>"]), [
+  "admin",
+]);
+assert.deepEqual(
+  recipientMailboxes(["admin@chaletdelapointe.com.attacker.test"]),
+  [],
+);
+assert.deepEqual(
+  recipientMailboxes(["admin@chalet.example.test"], {
+    admin: process.env.ADMIN_MAIL_INBOUND_ADDRESS,
+  }),
+  ["admin"],
+);
+assert.deepEqual(
+  recipientMailboxes([
+    "admin@chaletdelapointe.com",
+    "reservations@chaletdelapointe.com",
+  ]),
+  ["reservations", "admin"],
+);
 assert.equal(
   (await webhook(true, randomUUID(), "other@example.test")).code,
   204,
@@ -201,6 +241,15 @@ if (!process.env.CHALET_MAIL_TEST_DATABASE) {
     import.meta.url,
   );
   await pool.query(readFileSync(migration, "utf8"));
+  await pool.query(
+    readFileSync(
+      new URL(
+        "../../../supabase/migrations/20261208043258_admin_mail_and_read_receipts.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
   await pool.query(
     "insert into users values ($1,$2,'Guest'),($3,'staff@example.test','Camille')",
     [guest, email, staff.id],
@@ -319,6 +368,165 @@ if (!process.env.CHALET_MAIL_TEST_DATABASE) {
     "select has_table_privilege('authenticated','reservation_mail_messages','select') as member,has_table_privilege('chalet_web','reservation_mail_messages','insert') as server",
   );
   assert.deepEqual(perms.rows[0], { member: false, server: true });
+  const superAdmin = { id: randomUUID(), name: "Autre admin", isAdmin: true };
+  await pool.query(
+    "insert into users values ($1,'admin@example.test','Autre admin')",
+    [superAdmin.id],
+  );
+  incoming = {
+    from: "Guest <" + email + ">",
+    subject: winning.payload.subject,
+    text: "Facture pour le chalet",
+    message_id: "<initial@example.test>",
+    headers: { "In-Reply-To": winning.payload.headers["Message-ID"] },
+  };
+  const adminEvent = randomUUID();
+  await Promise.all([
+    webhook(true, adminEvent, process.env.ADMIN_MAIL_INBOUND_ADDRESS),
+    webhook(true, adminEvent, process.env.ADMIN_MAIL_INBOUND_ADDRESS),
+  ]);
+  let adminTopic = (await route("GET", "")).data.find(
+    (t) => t.mailbox === "admin",
+  );
+  assert.ok(adminTopic);
+  assert.equal(
+    adminTopic.startDate,
+    null,
+    "Admin mail must not join a reservation through a forged reference",
+  );
+  assert.equal(adminTopic.unreadCount, 1);
+  const adminDetail = (await route("GET", "/" + adminTopic.id)).data;
+  assert.equal(
+    adminDetail.messages.length,
+    1,
+    "Concurrent webhook retries must not duplicate mail",
+  );
+  assert.equal(adminDetail.sender, "admin@chaletdelapointe.com");
+  assert.equal(
+    (
+      await route("POST", "/" + adminTopic.id + "/link", {
+        reservationId: stay,
+      })
+    ).code,
+    409,
+  );
+  assert.equal(
+    (await route("GET", "/" + adminTopic.id, {}, superAdmin)).code,
+    200,
+  );
+  const beforeRead = (await route("GET", "/unread")).data.total;
+  assert.ok(beforeRead > 0);
+  assert.equal(
+    (
+      await route("POST", "/" + adminTopic.id + "/read", {
+        version: adminDetail.version,
+        userId: superAdmin.id,
+      })
+    ).code,
+    200,
+  );
+  assert.equal((await route("GET", "/unread")).data.total, beforeRead - 1);
+  assert.equal(
+    (await route("GET", "")).data.find((t) => t.id === adminTopic.id)
+      .unreadCount,
+    0,
+  );
+  assert.equal(
+    (await route("GET", "", {}, superAdmin)).data.find(
+      (t) => t.id === adminTopic.id,
+    ).unreadCount,
+    1,
+    "Reading must only affect the signed-in administrator",
+  );
+  incoming = {
+    ...incoming,
+    message_id: "<admin-next@example.test>",
+    text: "Une précision",
+    subject: adminDetail.topic.subject.replace(/\[CDLP-[a-f0-9]+\]/i, ""),
+  };
+  const adminThread = (
+    await pool.query(
+      "select reference from reservation_mail_threads where id=$1",
+      [adminTopic.id],
+    )
+  ).rows[0];
+  incoming.subject += " [CDLP-" + adminThread.reference + "]";
+  await webhook(true, randomUUID(), process.env.ADMIN_MAIL_INBOUND_ADDRESS);
+  await route("POST", "/" + adminTopic.id + "/read", {
+    version: adminDetail.version,
+  });
+  assert.equal(
+    (await route("GET", "")).data.find((t) => t.id === adminTopic.id)
+      .unreadCount,
+    1,
+    "A message arriving after the displayed version must remain unread",
+  );
+  const updatedAdmin = (await route("GET", "/" + adminTopic.id)).data;
+  await route("POST", "/" + adminTopic.id + "/read", {
+    version: updatedAdmin.version,
+  });
+  await route("POST", "/" + adminTopic.id + "/read", { version: "0" });
+  assert.equal(
+    (await route("GET", "")).data.find((t) => t.id === adminTopic.id)
+      .unreadCount,
+    0,
+    "Late acknowledgments must not move read state backwards",
+  );
+  assert.equal(
+    (
+      await route("POST", "/" + adminTopic.id + "/replies", {
+        requestId: randomUUID(),
+        version: updatedAdmin.version,
+        body: "Bien reçu.",
+      })
+    ).code,
+    200,
+  );
+  assert.equal(
+    sent.at(-1).payload.from,
+    "Chalet de la Pointe <admin@chaletdelapointe.com>",
+  );
+  assert.equal(sent.at(-1).payload.reply_to, "admin@chaletdelapointe.com");
+  assert.equal(
+    (await route("GET", "")).data.find((t) => t.id === adminTopic.id)
+      .unreadCount,
+    0,
+    "Outgoing replies are not incoming unread mail",
+  );
+  assert.equal(
+    (
+      await route("POST", "/" + adminTopic.id + "/read", {
+        version: "9223372036854775808",
+      })
+    ).code,
+    400,
+  );
+  const readPerms = await pool.query(
+    "select has_table_privilege('anon','reservation_mail_reads','select') as anonymous,has_table_privilege('authenticated','reservation_mail_reads','select') as member,has_table_privilege('chalet_web','reservation_mail_reads','insert') as server",
+  );
+  assert.deepEqual(readPerms.rows[0], {
+    anonymous: false,
+    member: false,
+    server: true,
+  });
+  // The application database role can read/write acknowledgments with RLS on.
+  const roleClient = await pool.connect();
+  try {
+    await roleClient.query("set role chalet_web");
+    assert.ok(
+      (await roleClient.query("select * from reservation_mail_reads")).rows
+        .length,
+    );
+    await roleClient.query(
+      "update reservation_mail_reads set last_read_seq=last_read_seq",
+    );
+  } finally {
+    await roleClient.query("reset role");
+    roleClient.release();
+  }
+  console.log(
+    "Passed admin mailbox isolation, both admin roles, correct sender, per-user unread counts, concurrent arrivals and read-receipt RLS checks.",
+  );
   console.log(
     "Passed PostgreSQL history, threading, attachment, concurrency, attribution, retry and permissions checks.",
   );

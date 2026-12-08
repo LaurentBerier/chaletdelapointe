@@ -4,7 +4,7 @@ import PostalMime, { type Address } from "postal-mime";
 import { requireAdmin } from "../middlewares/auth.js";
 import { recordGuestMessage } from "../lib/reservation-mail.js";
 import {
-  isReservationRecipient,
+  recipientMailboxes,
   normalizeReceivedMail,
 } from "../lib/received-mail.js";
 
@@ -41,19 +41,17 @@ router.post(
         "x-forwarded-to",
       ].includes(h.key),
     );
-    if (
-      !isReservationRecipient([
-        ...list(email.to),
-        ...list(email.cc),
-        ...list(email.bcc),
-        ...envelope.map((h) => h.value),
-      ])
-    ) {
-      res
-        .status(400)
-        .json({
-          error: "Ce courriel n’est pas adressé à la boîte de réservations.",
-        });
+    const boxes = recipientMailboxes([
+      ...list(email.to),
+      ...list(email.cc),
+      ...list(email.bcc),
+      ...envelope.map((h) => h.value),
+    ]);
+    if (!boxes.length) {
+      res.status(400).json({
+        error:
+          "Ce courriel n’est pas adressé à une boîte du chalet (réservations ou administration).",
+      });
       return;
     }
     const headers = Object.fromEntries(
@@ -76,14 +74,15 @@ router.post(
       source,
     );
     if (!message?.at) {
-      res
-        .status(400)
-        .json({
-          error: "Impossible de lire la date ou l’expéditeur de ce courriel.",
-        });
+      res.status(400).json({
+        error: "Impossible de lire la date ou l’expéditeur de ce courriel.",
+      });
       return;
     }
-    res.json({ added: await recordGuestMessage(message) });
+    let added = false;
+    for (const mailbox of boxes)
+      added = (await recordGuestMessage({ ...message, mailbox })) || added;
+    res.json({ added });
   },
 );
 export default router;

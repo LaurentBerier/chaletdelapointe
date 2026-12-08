@@ -3,7 +3,7 @@ import express, { type RequestHandler } from "express";
 import { recordGuestMessage, uuid } from "../lib/reservation-mail.js";
 
 import {
-  isReservationRecipient,
+  recipientMailboxes,
   normalizeReceivedMail,
   type ReceivedMail,
 } from "../lib/received-mail.js";
@@ -85,8 +85,11 @@ export const receiveReservationMail: RequestHandler = async (req, res) => {
   const recipients = [data.to, data.cc, data.bcc].flatMap((v) =>
     Array.isArray(v) ? v : [],
   );
-  const allowed = isReservationRecipient(recipients, forwardTo);
-  if (!allowed) {
+  const boxes = recipientMailboxes(recipients, {
+    reservations: forwardTo,
+    admin: process.env.ADMIN_MAIL_INBOUND_ADDRESS,
+  });
+  if (!boxes.length) {
     res.sendStatus(204);
     return;
   }
@@ -109,6 +112,8 @@ export const receiveReservationMail: RequestHandler = async (req, res) => {
     },
     "resend/" + data.email_id,
   );
-  if (message) await recordGuestMessage(message);
+  if (message)
+    for (const mailbox of boxes)
+      await recordGuestMessage({ ...message, mailbox });
   res.sendStatus(204);
 };

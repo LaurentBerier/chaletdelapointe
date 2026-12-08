@@ -1,4 +1,5 @@
 import { ReservationMessages } from "@/components/reservation-messages";
+import { UnreadBadge, useUnreadMessages } from "@/components/unread-messages";
 import { managesStays } from "../../../../lib/shared/reservation-roles";
 import { managementLinks, panelHref } from "@/lib/management-navigation";
 import { relationshipLabel } from "../../../../lib/shared/membership";
@@ -30,6 +31,7 @@ export default function TableauDeBord() {
     [, navigate] = useLocation(),
     search = useSearch();
   const content = useRef<HTMLElement>(null);
+  const unread = useUnreadMessages();
   const params = new URLSearchParams(search);
   const activeTab = params.get("onglet");
   const byPerson = params.get("tri") === "personne";
@@ -222,6 +224,7 @@ export default function TableauDeBord() {
                       >
                         <t.icon size={17} />
                         {t.label}
+                        {t.id === "messages" && <UnreadBadge count={unread} />}
                       </Link>
                     ))}
                   </div>

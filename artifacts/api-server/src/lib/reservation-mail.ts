@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { pool, type PoolClient } from "../../../../lib/db/src/index.js";
+import {
+  mailboxes,
+  isChaletMailbox,
+  type Mailbox,
+} from "../../../../lib/shared/mailboxes.js";
 
 export const mailbox = "reservations@chaletdelapointe.com";
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -44,10 +49,11 @@ export const lock = (client: PoolClient, key: string) =>
 // email thread and reference when an administrator attaches it to a stay.
 export const topicsSql = `
   select r.id, u.email, u.name, r.start_date::text as "startDate",
-    r.end_date::text as "endDate", r.notes, r.created_at, null::text as subject
+    r.end_date::text as "endDate", r.notes, r.created_at, null::text as subject,
+    'reservations'::text as mailbox
   from reservations r join users u on u.id=r.user_id
   union all
-  select t.id,t.guest_email,t.guest_email,null,null,null,t.created_at,t.subject
+  select t.id,t.guest_email,t.guest_email,null,null,null,t.created_at,t.subject,t.mailbox
   from reservation_mail_threads t where t.reservation_id is null`;
 
 export const messageSource = `
@@ -55,6 +61,7 @@ export const messageSource = `
   where coalesce(t.reservation_id,t.id)=$1`;
 
 export type GuestMessage = {
+  mailbox?: Mailbox;
   source: string;
   email: string;
   name: string;
@@ -67,23 +74,29 @@ export type GuestMessage = {
 };
 
 export async function recordGuestMessage(mail: GuestMessage) {
+  const box = mail.mailbox || "reservations";
+  const source = box === "reservations" ? mail.source : box + "/" + mail.source;
   return inTransaction(async (client) => {
-    await lock(client, "incoming:" + mail.source);
+    await lock(client, "incoming:" + source);
     if (mail.internetId)
-      await lock(client, "internet:" + mail.email + ":" + mail.internetId);
+      await lock(
+        client,
+        "internet:" + box + ":" + mail.email + ":" + mail.internetId,
+      );
     const existing = await client.query(
       `select 1 from reservation_mail_messages m join reservation_mail_threads t on t.id=m.thread_id
-       where m.source_key=$1 or (m.kind='guest' and lower(t.guest_email)=$3 and
+       where m.source_key=$1 or (t.mailbox=$7 and m.kind='guest' and lower(t.guest_email)=$3 and
          (m.internet_id=$2 or ($4 and m.internet_id is null and m.source_key like 'contact/%'
            and m.body=$5 and m.created_at between $6::timestamptz - interval '2 minutes'
                                                and $6::timestamptz + interval '2 minutes'))) limit 1`,
       [
-        mail.source,
+        source,
         mail.internetId || null,
         mail.email,
         !!mail.legacyContact,
         mail.body,
         mail.at || null,
+        box,
       ],
     );
     if (existing.rowCount) return false;
@@ -93,15 +106,15 @@ export async function recordGuestMessage(mail: GuestMessage) {
       mail.subject.match(/\[CDLP-([0-9a-f]{16})\]/i)?.[1].toLowerCase() || null;
     let thread = (
       await client.query(
-        `select t.* from reservation_mail_threads t where lower(t.guest_email)=lower($1)
+        `select t.* from reservation_mail_threads t where lower(t.guest_email)=lower($1) and t.mailbox=$4
        and (t.reference=$2 or exists(select from reservation_mail_messages m
          where m.thread_id=t.id and m.internet_id=any($3::text[])))
        order by (t.reference=$2) desc nulls last limit 1`,
-        [mail.email, tag, refs],
+        [mail.email, tag, refs, box],
       )
     ).rows[0];
 
-    if (!thread && refs.length) {
+    if (!thread && refs.length && box === "reservations") {
       const stay = (
         await client.query(
           `select r.id,u.email from booking_emails b join reservations r on r.id=b.reservation_id
@@ -118,8 +131,8 @@ export async function recordGuestMessage(mail: GuestMessage) {
     if (!thread) {
       thread = (
         await client.query(
-          "insert into reservation_mail_threads(guest_email,subject,created_at) values($1,$2,coalesce($3,now())) returning *",
-          [mail.email, mail.subject, mail.at || null],
+          "insert into reservation_mail_threads(guest_email,subject,created_at,mailbox) values($1,$2,coalesce($3,now()),$4) returning *",
+          [mail.email, mail.subject, mail.at || null, box],
         )
       ).rows[0];
     }
@@ -133,7 +146,7 @@ export async function recordGuestMessage(mail: GuestMessage) {
         mail.name || mail.email,
         mail.body,
         mail.internetId || null,
-        mail.source,
+        source,
         mail.at || null,
       ],
     );
@@ -224,11 +237,8 @@ export async function queueReply(
           subject: latest.subject,
         }
       : await ensureStayThread(client, topicId, topic.email);
-    if (thread.guest_email.toLowerCase() === mailbox)
-      throw new MailError(
-        400,
-        "Ce courriel provient de la boîte de réservations elle-même.",
-      );
+    if (isChaletMailbox(thread.guest_email))
+      throw new MailError(400, "Ce courriel provient d’une boîte du chalet.");
     const parent = (
       await client.query(
         `select internet_id from reservation_mail_messages
@@ -241,10 +251,11 @@ export async function queueReply(
       .replace(/\s*\[CDLP-[a-f0-9]{16}\]/gi, "")
       .trim();
     const internetId = "<" + randomUUID() + "@chaletdelapointe.com>";
+    const sender = mailboxes[topic.mailbox as Mailbox].address;
     const payload = {
-      from: "Chalet de la Pointe <" + mailbox + ">",
+      from: "Chalet de la Pointe <" + sender + ">",
       to: [thread.guest_email],
-      reply_to: mailbox,
+      reply_to: sender,
       subject:
         (latest ? "Re: " : "") + subject + " [CDLP-" + thread.reference + "]",
       text: body,
