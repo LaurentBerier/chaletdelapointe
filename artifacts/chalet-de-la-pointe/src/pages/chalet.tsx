@@ -59,6 +59,9 @@ const amenities = [
 
 export default function Chalet() {
   const listing=useQuery({queryKey:["chalet-listing"],queryFn:()=>listProperties()}).data?.find(p=>p.slug==="chalet-saint-mathieu");
+  useEffect(() => {
+    if (window.location.hash === "#tarifs") document.getElementById("tarifs")?.scrollIntoView();
+  }, []);
   const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true });
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isGalleryHovered, setIsGalleryHovered] = useState(false);
@@ -248,6 +251,7 @@ export default function Chalet() {
               viewport={{ once: true }}
               transition={{ duration: 0.6 }}
             >
+              <ChaletRates propertyId={listing?.id} />
               <h2 className="text-2xl font-serif text-primary mb-6">Disponibilités</h2>
               <Link href="/calendrier" className="text-primary underline">Consulter le calendrier partagé</Link>
             </motion.div>
@@ -262,7 +266,7 @@ export default function Chalet() {
               className="sticky top-32 bg-card border border-border shadow-xl rounded-2xl p-6"
             >
               <h2 className="font-serif text-2xl mb-4">Votre séjour au chalet</h2>
-              <ChaletRates propertyId={listing?.id} />
+              <a href="#tarifs" className="inline-block mb-4 text-primary underline">Consulter les tarifs</a>
               <p className="text-muted-foreground mb-6">Choisissez vos nuits et le nombre de voyageurs dans le calendrier.</p>
               <Link href="/calendrier" className="block rounded-lg bg-primary text-white text-center py-3" data-testid="button-request-reservation">Voir les disponibilités</Link>
             </motion.div>

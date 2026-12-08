@@ -23,6 +23,8 @@ const BlogEditor = lazy(() =>
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ownerRequest, useAuth } from "@/context/AuthContext";
 import { listProperties } from "@workspace/api-client-react";
+import { RepriceStays } from "./reprice-stays";
+import { formatChaletPrice } from "@/hooks/use-chalet-rates";
 import { dayKey, stayDates } from "../../../../lib/shared/stay-dates";
 import type { BlogPost } from "@/data/blog";
 import { Link } from "wouter";
@@ -1040,6 +1042,7 @@ type Stay = {
   status: string;
   userId: string;
   ownerName: string;
+  total?: number;
 };
 const labels: Record<string, string> = {
   pending_approval: "En attente",
@@ -1061,6 +1064,7 @@ function AdminStay({ s, name }: { s: Stay; name?: string }) {
           <small>
             {name} · {s.guests} voyageur{s.guests > 1 ? "s" : ""}
           </small>
+          {managesStays(user) && s.total !== undefined && s.total > 0 && <small>Montant du séjour : {formatChaletPrice(s.total)}</small>}
         </span>
         <span className={"badge status-" + s.status}>{labels[s.status]}</span>
       </summary>
@@ -1130,6 +1134,7 @@ export function StaysPanel() {
   return (
     <>
       <h2 className="section-title">Toutes les réservations</h2>
+      {user?.isAdmin && <RepriceStays />}
       <p className="section-note">
         {staff
           ? "Modifiez un séjour ou annulez une réservation pour libérer les dates et prévenir la personne qui a réservé. Pour approuver ou refuser une demande, ouvrez Approbations."

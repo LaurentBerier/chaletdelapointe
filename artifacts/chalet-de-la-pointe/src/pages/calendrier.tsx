@@ -1,5 +1,4 @@
 import { BookingAccessPanel } from "@/components/booking-access";
-import { ChaletRates } from "@/components/chalet-rates";
 import { formatChaletPrice } from "@/hooks/use-chalet-rates";
 import { FieldHeading } from "@/components/field-heading";
 import { CalendarDayButton, StayInspection, stayStyle } from "@/components/calendar-stay";
@@ -201,7 +200,7 @@ export default function Calendrier() {
           </section>
           <aside className="p-5 border rounded-2xl bg-background">
             <p className="eyebrow">{chalet?.name}</p><h2 className="font-serif text-2xl text-primary">Votre séjour</h2>{chalet?.description && <p className="text-sm mt-2">{chalet.description}</p>}
-              <ChaletRates propertyId={chalet?.id} />
+              <Link href="/chalet#tarifs" className="inline-block mt-3 text-sm text-primary underline">Consulter les tarifs du chalet</Link>
               <div className="my-4 space-y-2 text-sm">
                 <div className="flex items-baseline justify-between gap-2">
                   <dl><dt className="text-muted-foreground">Arrivée</dt><dd>{checkIn ? readable(checkIn) : "À choisir"}</dd></dl>
@@ -212,11 +211,13 @@ export default function Calendrier() {
               {user?.canBook && <label className="flex items-center justify-between">Voyageurs <select className="border rounded-md p-2" value={guests} onChange={e => setGuests(Number(e.target.value))}>
                 {Array.from({ length: chalet!.maxGuests }, (_, i) => <option key={i}>{i + 1}</option>)}</select></label>}
               {nights > 0 && <p className="mt-4">{nights} nuit{nights > 1 ? "s" : ""}</p>}
-              {nights > 0 && !editingArrival && user?.accountStatus === "approved" && <div className="mt-3 text-sm" aria-live="polite">
+              {!nights && user?.accountStatus === "approved" && <p className="mt-4 text-sm text-muted-foreground">Choisissez une date d’arrivée et une date de départ pour calculer le total.</p>}
+              {nights > 0 && !editingArrival && user?.accountStatus === "approved" && <div className="mt-3 border-t pt-4 text-sm" aria-live="polite">
                 {quote.isError ? <p role="alert">Impossible de calculer le montant. <button className="underline" onClick={() => quote.refetch()}>Réessayer</button></p>
                   : quote.isFetching ? <p>Calcul du montant…</p>
                   : quote.data && <><p>{quote.data.nights} nuit{quote.data.nights > 1 ? "s" : ""} × {formatChaletPrice(quote.data.total / quote.data.nights)}</p>
-                    <p className="mt-2 font-semibold text-lg text-primary">Total du séjour : {formatChaletPrice(quote.data.total)}</p></>}
+                    <p className="mt-2 font-semibold text-lg text-primary">Total du séjour : {formatChaletPrice(quote.data.total)}</p>
+                    <p className="mt-2 text-xs text-muted-foreground">Le jour du départ n’est pas facturé.</p></>}
               </div>}
               {user?.canBook ?
               <button disabled={editingArrival || !nights || !!bookingWindowError(checkIn!, checkOut!) || conflicts(checkIn!, checkOut!) || booking.isPending || !quote.isSuccess || quote.isFetching || quote.isRefetchError} onClick={() => booking.mutate()} className="w-full bg-primary text-white rounded-lg p-3 mt-4 disabled:opacity-45">Demander la réservation</button>

@@ -7,9 +7,15 @@ export function ChaletRates({ propertyId }: { propertyId?: string }) {
   const pricing = useChaletRates(propertyId);
   return (
     <section
+      id="tarifs"
       aria-label="Tarifs du chalet"
-      className="my-5 border-y border-border py-4"
+      className="mb-10 scroll-mt-28"
     >
+      <h2 className="font-serif text-2xl text-primary mb-6">
+        {pricing.data && !pricing.data.canViewAll
+          ? "Votre tarif par nuit"
+          : "Tarifs par nuit"}
+      </h2>
       {isLoading ? (
         <p role="status">Chargement du tarif…</p>
       ) : !user ? (
@@ -34,19 +40,18 @@ export function ChaletRates({ propertyId }: { propertyId?: string }) {
         <p role="status">Chargement du tarif…</p>
       ) : (
         <>
-          <h3 className="font-serif text-xl text-primary mb-3">
-            {pricing.data.canViewAll
-              ? "Tarifs par nuit"
-              : "Votre tarif par nuit"}
-          </h3>
-          <dl className="space-y-2 text-sm">
+          <dl
+            className={`grid gap-4 ${pricing.data.canViewAll ? "sm:grid-cols-3" : "sm:max-w-sm"}`}
+          >
             {pricing.data.rates.map((rate) => (
               <div
                 key={rate.category}
-                className="flex items-baseline justify-between gap-3"
+                className="rounded-xl border border-border bg-secondary/20 p-5"
               >
-                <dt>{rate.label}</dt>
-                <dd className="font-semibold text-primary whitespace-nowrap">
+                <dt className="text-sm text-muted-foreground min-h-10">
+                  {rate.label}
+                </dt>
+                <dd className="mt-2 font-serif text-3xl text-primary whitespace-nowrap">
                   {formatChaletPrice(rate.amount)}
                 </dd>
               </div>

@@ -17,6 +17,7 @@ import { requireAdmin, requireStaff, requireCancellationManager } from "../middl
 import { logAdminAction } from "../lib/admin-log.js";
 import { calculateReservationPrice, validateStay, PricingError } from "../lib/pricing.js";
 import { toIsoDate } from "../lib/dates.js";
+import { applyRepricing, previewRepricing } from "../lib/reprice-stays.js";
 
 const router: IRouter = Router();
 
@@ -43,6 +44,25 @@ router.get("/admin/reservations", requireStaff, async (_req, res): Promise<void>
     .from(reservationsTable).innerJoin(usersTable, eq(usersTable.id, reservationsTable.userId))
     .orderBy(desc(reservationsTable.createdAt));
   res.json(AdminListReservationsResponse.parse(rows.map(({ stay, ownerName }) => ({ ...serialize(stay), ownerName }))));
+});
+
+router.get("/admin/reservations/repricing", requireAdmin, async (_req, res) => {
+  try { res.json(await previewRepricing()); }
+  catch (err) {
+    if (err instanceof PricingError) { res.status(err.status).json({ error: err.message }); return; }
+    throw err;
+  }
+});
+
+router.post("/admin/reservations/repricing", requireAdmin, async (req, res) => {
+  if (typeof req.body?.token !== "string" || !/^[a-f0-9]{64}$/.test(req.body.token)) {
+    res.status(400).json({ error: "Consultez l’aperçu avant d’appliquer les tarifs." }); return;
+  }
+  try { res.json(await applyRepricing(req.user!.id, req.body.token)); }
+  catch (err) {
+    if (err instanceof PricingError) { res.status(err.status).json({ error: err.message }); return; }
+    throw err;
+  }
 });
 
 router.post("/admin/reservations/:id/confirm", requireAdmin, async (req, res): Promise<void> => {
