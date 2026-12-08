@@ -1,3 +1,4 @@
+import { ReservationMessages } from "@/components/reservation-messages";
 import { managesStays } from "../../../../lib/shared/reservation-roles";
 import { managementLinks, panelHref } from "@/lib/management-navigation";
 import { relationshipLabel } from "../../../../lib/shared/membership";
@@ -101,6 +102,7 @@ export default function TableauDeBord() {
   const managementPanels = {
     approbations: <BookingList review />,
     sejours: <StaysPanel />,
+    messages: <ReservationMessages selected={new URLSearchParams(search).get("conversation")} />,
     comptes: <AccountsPanel requestId={requestId} />,
     chalet: <ChaletPanel />,
     blogue: <BlogPanel />,

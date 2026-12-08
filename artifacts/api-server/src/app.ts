@@ -11,6 +11,7 @@ import pinoHttpModule, {
   type ReqId,
 } from "pino-http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { rawReservationMail, receiveReservationMail } from "./routes/incoming-reservation-mail.js";
 import router from "./routes/index.js";
 import { logger } from "./lib/logger.js";
 
@@ -39,6 +40,7 @@ app.use(
   }),
 );
 app.use(cors());
+app.post("/api/mail/reservations/incoming", rawReservationMail, receiveReservationMail);
 app.use(express.json({ limit: "256kb" }));
 app.use(express.urlencoded({ extended: true }));
 
