@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { useAuth } from "@/context/AuthContext";
 import { formatChaletPrice, useChaletRates } from "@/hooks/use-chalet-rates";
+import { PaymentNotice } from "@/components/payment-notice";
 
 export function ChaletRates({ propertyId }: { propertyId?: string }) {
   const { user, isLoading } = useAuth();
@@ -68,6 +69,7 @@ export function ChaletRates({ propertyId }: { propertyId?: string }) {
           )}
         </>
       )}
+      <PaymentNotice />
     </section>
   );
 }

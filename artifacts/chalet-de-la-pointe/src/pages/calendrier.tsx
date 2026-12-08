@@ -1,4 +1,5 @@
 import { BookingAccessPanel } from "@/components/booking-access";
+import { PaymentNotice } from "@/components/payment-notice";
 import { formatChaletPrice } from "@/hooks/use-chalet-rates";
 import { FieldHeading } from "@/components/field-heading";
 import { CalendarDayButton, StayInspection, stayStyle } from "@/components/calendar-stay";
@@ -219,6 +220,7 @@ export default function Calendrier() {
                     <p className="mt-2 font-semibold text-lg text-primary">Total du séjour : {formatChaletPrice(quote.data.total)}</p>
                     <p className="mt-2 text-xs text-muted-foreground">Le jour du départ n’est pas facturé.</p></>}
               </div>}
+              <PaymentNotice />
               {user?.canBook ?
               <button disabled={editingArrival || !nights || !!bookingWindowError(checkIn!, checkOut!) || conflicts(checkIn!, checkOut!) || booking.isPending || !quote.isSuccess || quote.isFetching || quote.isRefetchError} onClick={() => booking.mutate()} className="w-full bg-primary text-white rounded-lg p-3 mt-4 disabled:opacity-45">Demander la réservation</button>
               : user ? <BookingAccessPanel compact/> : <Link className="block bg-primary text-white text-center px-4 py-3 mt-4 rounded-lg" href="/connexion" onClick={() => {
