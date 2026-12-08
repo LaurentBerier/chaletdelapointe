@@ -1,5 +1,6 @@
 import { Router, type IRouter, type RequestHandler } from "express";
 import { pool } from "../../../../lib/db/src/index.js";
+import importMail from "./import-reservation-mail.js";
 import { requireStaff } from "../middlewares/auth.js";
 import {
   deliverReply,
@@ -16,6 +17,7 @@ import {
 
 const router: IRouter = Router();
 router.use("/admin/messages", requireStaff);
+router.use(importMail);
 router.param("topic", (_req, res, next, id) => {
   if (uuid.test(id)) next();
   else res.status(400).json({ error: "Conversation invalide." });
@@ -34,15 +36,28 @@ const handle =
 router.get(
   "/admin/messages",
   handle(async (_req, res) => {
-    const { rows } =
-      await pool.query(`with topics as (${topicsSql}), recent as (
+    const { rows } = await pool.query(
+      `with topics as (${topicsSql}), recent as (
     select distinct on (coalesce(t.reservation_id,t.id)) coalesce(t.reservation_id,t.id) as topic, m.*
     from reservation_mail_messages m join reservation_mail_threads t on t.id=m.thread_id
-    order by coalesce(t.reservation_id,t.id), m.seq desc)
-    select q.id,q.email,q.name,q.subject,q."startDate",q."endDate",
+    order by coalesce(t.reservation_id,t.id), m.created_at desc, m.seq desc),
+    notices as (
+      select b.reservation_id, max(b.sent_at) as at from booking_emails b
+      join topics q on q.id=b.reservation_id and lower(b.recipient)=lower(q.email)
+      where b.sent_at is not null and b.subject<>$1 group by b.reservation_id
+    )
+    select q.id,q.email,coalesce(nullif(q.name,q.email), first_guest.author,q.name) as name,
+      q.subject,q."startDate",q."endDate",q.created_at as "createdAt",
+      greatest(m.created_at,n.at,case when nullif(q.notes,'') is not null then q.created_at end) as "lastActivityAt",
       m.kind as "lastKind",m.author as "lastAuthor",m.state as "lastState"
     from topics q left join recent m on m.topic=q.id
-    order by (m.kind='guest') desc nulls last, m.created_at desc nulls last, q.created_at desc`);
+    left join notices n on n.reservation_id=q.id
+    left join lateral (select g.author from reservation_mail_messages g
+      where q."startDate" is null and g.thread_id=q.id and g.kind='guest'
+      order by g.created_at,g.seq limit 1) first_guest on true
+    order by "lastActivityAt" desc nulls last, q.created_at desc, q.id`,
+      [staffNotice],
+    );
     res.json(rows);
   }),
 );
@@ -55,9 +70,9 @@ router.get(
     ).rows[0];
     if (!topic) throw new MailError(404, "Conversation introuvable.");
     const { rows: messages } = await pool.query(
-      "select m.id,m.seq,m.kind,m.author,m.body,m.state,m.created_at as at,t.guest_email as email " +
+      "select m.id,m.seq,max(m.seq) over () as version,m.kind,m.author,m.body,m.state,m.created_at as at,t.guest_email as email " +
         messageSource +
-        " order by m.seq",
+        " order by m.created_at,m.seq",
       [id],
     );
     const notices = topic.startDate
@@ -81,7 +96,7 @@ router.get(
     res.json({
       topic,
       recipient: messages.at(-1)?.email || topic.email,
-      version: messages.at(-1)?.seq || "0",
+      version: messages[0]?.version || "0",
       messages: [...notices, ...messages].sort(
         (a, b) => +new Date(a.at) - +new Date(b.at),
       ),

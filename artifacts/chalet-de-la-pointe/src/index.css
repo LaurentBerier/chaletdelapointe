@@ -569,3 +569,8 @@
 .mail-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mail-link { display: flex; gap: .75rem; align-items: end; }
 @media(max-width: 600px) { .mail-row { flex-wrap: wrap; } .mail-row > :first-child { flex-basis: 100%; } .mail-link { display: grid; } }
+
+.mail-import { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.mail-import label { position: relative; cursor: pointer; width: fit-content; }
+.mail-import input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.mail-import label:focus-within { outline: 2px solid var(--primary); outline-offset: 3px; }

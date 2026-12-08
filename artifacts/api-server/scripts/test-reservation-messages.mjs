@@ -14,6 +14,8 @@ await build({
     contents: `
     export {default as router} from "../src/routes/reservation-messages.ts";
     export {receiveReservationMail} from "../src/routes/incoming-reservation-mail.ts";
+    export {normalizeReceivedMail,isReservationRecipient} from "../src/lib/received-mail.ts";
+    export {recordGuestMessage} from "../src/lib/reservation-mail.ts";
     export {pool} from "../../../lib/db/src/index.ts";
   `,
     resolveDir: fileURLToPath(new URL(".", import.meta.url)),
@@ -26,9 +28,14 @@ await build({
     js: 'import {createRequire} from "node:module"; const require=createRequire(import.meta.url);',
   },
 });
-const { router, receiveReservationMail, pool } = await import(
-  pathToFileURL(bundle).href
-);
+const {
+  router,
+  receiveReservationMail,
+  normalizeReceivedMail,
+  isReservationRecipient,
+  recordGuestMessage,
+  pool,
+} = await import(pathToFileURL(bundle).href);
 await rm(temp, { recursive: true, force: true });
 
 const staff = { id: randomUUID(), name: "Camille", isReservationAdmin: true };
@@ -128,6 +135,41 @@ assert.equal(
 );
 console.log(
   "Passed admin role, request validation, webhook signature and recipient checks.",
+);
+
+const alias = "reservations@chaletdelapointe.com";
+const formDate = "2025-03-03T14:30:00Z";
+const formMail = normalizeReceivedMail(
+  {
+    from: "Chalet <" + alias + ">",
+    headers: { "Reply-To": email },
+    created_at: formDate,
+    subject: "Chalet de la Pointe · Message de Camille",
+    text:
+      "Nom : Camille\r\nCourriel : " +
+      email +
+      "\r\nDates souhaitées : juin\r\n\r\nDeux nuits ?",
+    message_id: "<form@example.test>",
+  },
+  "archive/example",
+);
+assert.equal(formMail.name, "Camille");
+assert.equal(formMail.email, email);
+assert.equal(formMail.body, "Dates souhaitées : juin\n\nDeux nuits ?");
+assert.equal(formMail.at.toISOString(), new Date(formDate).toISOString());
+assert.ok(
+  isReservationRecipient([
+    "Other <other@example.test>, Chalet <" + alias + ">",
+  ]),
+);
+assert.equal(
+  normalizeReceivedMail({ from: alias, subject: "Notification" }, "example")
+    .email,
+  alias,
+);
+assert.equal((await route("POST", "/import", {}, staff)).code, 403);
+console.log(
+  "Passed archived contact date, reply address, recipient and import permission checks.",
 );
 
 if (!process.env.CHALET_MAIL_TEST_DATABASE) {
@@ -255,6 +297,24 @@ if (!process.env.CHALET_MAIL_TEST_DATABASE) {
     200,
   );
   assert.deepEqual(sent.at(-1), sent.at(-2));
+  assert.equal(await recordGuestMessage(formMail), true);
+  assert.equal(
+    await recordGuestMessage({ ...formMail, source: "resend/other-copy" }),
+    false,
+  );
+  const inbox = (await route("GET", "")).data;
+  const formRow = inbox.find(
+    (row) => row.subject === "Chalet de la Pointe · Message de Camille",
+  );
+  assert.equal(formRow.name, "Camille");
+  assert.equal(+new Date(formRow.lastActivityAt), +formMail.at);
+  const dated = inbox.map((row) =>
+    row.lastActivityAt ? +new Date(row.lastActivityAt) : -Infinity,
+  );
+  assert.deepEqual(
+    dated,
+    dated.toSorted((a, b) => b - a),
+  );
   const perms = await pool.query(
     "select has_table_privilege('authenticated','reservation_mail_messages','select') as member,has_table_privilege('chalet_web','reservation_mail_messages','insert') as server",
   );

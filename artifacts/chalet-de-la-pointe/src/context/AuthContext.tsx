@@ -256,14 +256,10 @@ export async function ownerRequest<T>(
   const token = (await (await chaletClient()).auth.getSession()).data.session
     ?.access_token;
   if (!token) throw new Error("Connexion requise.");
-  const res = await fetch("/api" + path, {
-    ...init,
-    cache: "no-store",
-    headers: {
-      Authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-    },
-  });
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  headers.set("Authorization", "Bearer " + token);
+  const res = await fetch("/api" + path, { ...init, cache: "no-store", headers });
   if (!res.ok)
     throw new Error((await res.json()).error || "Demande impossible.");
   return res.json();

@@ -63,20 +63,30 @@ export type GuestMessage = {
   internetId?: string;
   references?: string[];
   at?: Date;
+  legacyContact?: boolean;
 };
 
 export async function recordGuestMessage(mail: GuestMessage) {
   return inTransaction(async (client) => {
     await lock(client, "incoming:" + mail.source);
-    if (
-      (
-        await client.query(
-          "select 1 from reservation_mail_messages where source_key=$1",
-          [mail.source],
-        )
-      ).rowCount
-    )
-      return;
+    if (mail.internetId)
+      await lock(client, "internet:" + mail.email + ":" + mail.internetId);
+    const existing = await client.query(
+      `select 1 from reservation_mail_messages m join reservation_mail_threads t on t.id=m.thread_id
+       where m.source_key=$1 or (m.kind='guest' and lower(t.guest_email)=$3 and
+         (m.internet_id=$2 or ($4 and m.internet_id is null and m.source_key like 'contact/%'
+           and m.body=$5 and m.created_at between $6::timestamptz - interval '2 minutes'
+                                               and $6::timestamptz + interval '2 minutes'))) limit 1`,
+      [
+        mail.source,
+        mail.internetId || null,
+        mail.email,
+        !!mail.legacyContact,
+        mail.body,
+        mail.at || null,
+      ],
+    );
+    if (existing.rowCount) return false;
     const refs = mail.references || [];
     // A reference alone cannot attach another sender's mail to a stay.
     const tag =
@@ -108,8 +118,8 @@ export async function recordGuestMessage(mail: GuestMessage) {
     if (!thread) {
       thread = (
         await client.query(
-          "insert into reservation_mail_threads(guest_email,subject) values($1,$2) returning *",
-          [mail.email, mail.subject],
+          "insert into reservation_mail_threads(guest_email,subject,created_at) values($1,$2,coalesce($3,now())) returning *",
+          [mail.email, mail.subject, mail.at || null],
         )
       ).rows[0];
     }
@@ -127,6 +137,7 @@ export async function recordGuestMessage(mail: GuestMessage) {
         mail.at || null,
       ],
     );
+    return true;
   });
 }
 
@@ -189,13 +200,13 @@ export async function queueReply(
     if (!topic) throw new MailError(404, "Conversation introuvable.");
     const latest = (
       await client.query(
-        "select m.*,t.guest_email,t.reference,t.subject " +
+        "select m.*,max(m.seq) over () as version,t.guest_email,t.reference,t.subject " +
           messageSource +
-          " order by m.seq desc limit 1",
+          " order by m.created_at desc,m.seq desc limit 1",
         [topicId],
       )
     ).rows[0];
-    if ((latest?.seq || "0") !== expected)
+    if ((latest?.version || "0") !== expected)
       throw new MailError(
         409,
         "La conversation a changé. Relisez les derniers messages avant de répondre.",
@@ -213,10 +224,15 @@ export async function queueReply(
           subject: latest.subject,
         }
       : await ensureStayThread(client, topicId, topic.email);
+    if (thread.guest_email.toLowerCase() === mailbox)
+      throw new MailError(
+        400,
+        "Ce courriel provient de la boîte de réservations elle-même.",
+      );
     const parent = (
       await client.query(
         `select internet_id from reservation_mail_messages
-      where thread_id=$1 and internet_id is not null and kind='guest' order by seq desc limit 1`,
+      where thread_id=$1 and internet_id is not null and kind='guest' order by created_at desc,seq desc limit 1`,
         [thread.id],
       )
     ).rows[0]?.internet_id;
@@ -277,7 +293,9 @@ export async function deliverReply(id: string, topicId: string) {
     }
     const latest = (
       await client.query(
-        "select m.id " + messageSource + " order by m.seq desc limit 1",
+        "select m.id " +
+          messageSource +
+          " order by m.created_at desc,m.seq desc limit 1",
         [topicId],
       )
     ).rows[0];

@@ -133,7 +133,7 @@ router.post("/contact", async (req, res) => {
         "Content-Type": "application/json",
         "Idempotency-Key": `contact/${requestId}/${fingerprint}`,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, headers: { "X-Chalet-Contact": requestId+"/"+fingerprint } }),
       signal: AbortSignal.timeout(10000),
     });
     const result = (await response.json().catch(() => null)) as {
@@ -152,7 +152,7 @@ router.post("/contact", async (req, res) => {
       try {
         await recordGuestMessage({
           source: "contact/"+requestId+"/"+fingerprint, email: email.toLowerCase(), name,
-          subject: "Demande de "+name, body: dates ? "Dates souhaitées : "+dates+"\n\n"+message : message,
+          subject: payload.subject, body: dates ? "Dates souhaitées : "+dates+"\n\n"+message : message,
         });
       } catch {
         req.log?.warn({emailId: result.id}, "Contact delivered by email but not recorded in Messages");

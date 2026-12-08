@@ -13,6 +13,8 @@ type Topic = {
   endDate: string | null;
   subject: string | null;
   lastKind?: "guest" | "admin";
+  lastActivityAt?: string;
+  createdAt?: string;
   lastState?: string;
   lastAuthor?: string;
 };
@@ -24,7 +26,12 @@ type Message = {
   at: string;
   state?: string;
 };
-type Conversation = { topic: Topic; recipient: string; messages: Message[]; version: string };
+type Conversation = {
+  topic: Topic;
+  recipient: string;
+  messages: Message[];
+  version: string;
+};
 const base = "/tableau-de-bord?onglet=messages";
 export const conversationHref = (id: string) =>
   base + "&conversation=" + encodeURIComponent(id);
@@ -37,15 +44,79 @@ const title = (t: Topic) =>
   t.startDate && t.endDate
     ? stayDates(t.startDate, t.endDate)
     : t.subject || "Demande par courriel";
+const reservationsAddress = "reservations@chaletdelapointe.com";
 function status(t: Topic) {
+  if (t.email === reservationsAddress) return "Courriel du chalet";
   if (t.lastKind === "guest") return "À répondre";
   if (t.lastState === "pending") return "Envoi à vérifier";
   if (t.lastState === "failed") return "Envoi refusé";
   if (t.lastKind === "admin") return "Répondu par " + t.lastAuthor;
-  return "Aucun échange";
+  return t.lastActivityAt ? "Historique du séjour" : "Aucun échange";
 }
 function post<T>(path: string, body: unknown) {
   return ownerRequest<T>(path, { method: "POST", body: JSON.stringify(body) });
+}
+
+function MailImport({ onComplete }: { onComplete: () => Promise<unknown> }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+  async function load(files: File[]) {
+    setBusy(true);
+    let added = 0,
+      existing = 0;
+    const errors: string[] = [];
+    for (const file of files) {
+      try {
+        if (file.size > 4 * 1024 * 1024)
+          throw new Error("Le fichier dépasse 4 Mo.");
+        const item = await ownerRequest<{ added: boolean }>(
+          "/admin/messages/import",
+          {
+            method: "POST",
+            headers: { "Content-Type": "message/rfc822" },
+            body: file,
+          },
+        );
+        if (item.added) added++;
+        else existing++;
+      } catch (e) {
+        errors.push(
+          file.name +
+            " : " +
+            (e instanceof Error ? e.message : "Import impossible."),
+        );
+      }
+    }
+    await onComplete();
+    setResult(
+      [added + " ajouté(s), " + existing + " déjà présent(s).", ...errors].join(
+        " ",
+      ),
+    );
+    setBusy(false);
+  }
+  return (
+    <div className="mail-import">
+      <label className="text-link">
+        Importer des courriels (.eml)
+        <input
+          type="file"
+          aria-label="Importer des courriels (.eml)"
+          accept=".eml,message/rfc822"
+          multiple
+          disabled={busy}
+          onChange={(e) => {
+            const files = Array.from(e.currentTarget.files || []);
+            e.currentTarget.value = "";
+            if (files.length) void load(files);
+          }}
+        />
+      </label>
+      {(busy || result) && (
+        <small role="status">{busy ? "Importation en cours…" : result}</small>
+      )}
+    </div>
+  );
 }
 
 export function ReservationMessages({ selected }: { selected: string | null }) {
@@ -78,6 +149,7 @@ export function ReservationMessages({ selected }: { selected: string | null }) {
           placeholder="Nom, courriel ou dates"
         />
       </label>
+      {user?.isAdmin && <MailImport onComplete={rows.refetch} />}
       {rows.isPending && <p role="status">Chargement…</p>}
       {rows.isError && (
         <p role="alert">
@@ -101,6 +173,16 @@ export function ReservationMessages({ selected }: { selected: string | null }) {
               <span>
                 <strong>{t.name}</strong>
                 <small>{title(t)}</small>
+                {(t.lastActivityAt || t.createdAt) && (
+                  <small>
+                    <time dateTime={t.lastActivityAt || t.createdAt}>
+                      {t.lastActivityAt ? "" : "Réservation créée le "}
+                      {dateTime.format(
+                        new Date((t.lastActivityAt || t.createdAt)!),
+                      )}
+                    </time>
+                  </small>
+                )}
               </span>
               <span
                 className={
@@ -223,55 +305,61 @@ function ConversationPanel({ id, stays }: { id: string; stays: Topic[] }) {
             className="mail-timeline"
             aria-label="Historique de la conversation"
           >
-            {data.messages.map((m) => (
-              <li key={m.id} className={"panel mail-entry mail-" + m.kind}>
-                <div className="mail-meta">
-                  <strong>
-                    {m.kind === "admin"
-                      ? (m.state === "sent" ? "Répondu par " : "Rédigé par ") +
-                        m.author
-                      : m.kind === "system"
-                        ? "Courriel automatique"
-                        : m.kind === "note"
-                          ? "Note de réservation · " + m.author
-                          : m.author}
-                  </strong>
-                  <time dateTime={m.at}>{dateTime.format(new Date(m.at))}</time>
-                </div>
-                <p className="mail-body">{m.body}</p>
-                {m.kind === "admin" &&
-                  (m.state === "pending" || m.state === "failed") && (
-                    <div className="mail-meta">
-                      <span>
-                        {m.state === "pending"
-                          ? "Envoi à vérifier"
-                          : "Envoi refusé"}
-                      </span>
-                      <button
-                        className="text-link"
-                        disabled={busy}
-                        onClick={() =>
-                          void act(async () => {
-                            await post(
-                              path + "/replies/" + m.id + "/retry",
-                              {},
-                            );
-                            setNotice("Réponse envoyée.");
-                            if (m.id === requestId) {
-                              setDraft("");
-                              setRequestId(crypto.randomUUID());
-                            }
-                          })
-                        }
-                      >
-                        {m.state === "pending"
-                          ? "Vérifier l’envoi"
-                          : "Réessayer l’envoi"}
-                      </button>
-                    </div>
-                  )}
-              </li>
-            ))}
+            {data.messages
+              .slice()
+              .reverse()
+              .map((m) => (
+                <li key={m.id} className={"panel mail-entry mail-" + m.kind}>
+                  <div className="mail-meta">
+                    <strong>
+                      {m.kind === "admin"
+                        ? (m.state === "sent"
+                            ? "Répondu par "
+                            : "Rédigé par ") + m.author
+                        : m.kind === "system"
+                          ? "Courriel automatique"
+                          : m.kind === "note"
+                            ? "Note de réservation · " + m.author
+                            : m.author}
+                    </strong>
+                    <time dateTime={m.at}>
+                      {dateTime.format(new Date(m.at))}
+                    </time>
+                  </div>
+                  <p className="mail-body">{m.body}</p>
+                  {m.kind === "admin" &&
+                    (m.state === "pending" || m.state === "failed") && (
+                      <div className="mail-meta">
+                        <span>
+                          {m.state === "pending"
+                            ? "Envoi à vérifier"
+                            : "Envoi refusé"}
+                        </span>
+                        <button
+                          className="text-link"
+                          disabled={busy}
+                          onClick={() =>
+                            void act(async () => {
+                              await post(
+                                path + "/replies/" + m.id + "/retry",
+                                {},
+                              );
+                              setNotice("Réponse envoyée.");
+                              if (m.id === requestId) {
+                                setDraft("");
+                                setRequestId(crypto.randomUUID());
+                              }
+                            })
+                          }
+                        >
+                          {m.state === "pending"
+                            ? "Vérifier l’envoi"
+                            : "Réessayer l’envoi"}
+                        </button>
+                      </div>
+                    )}
+                </li>
+              ))}
           </ol>
           {!data.messages.length && (
             <p className="section-note">
@@ -279,68 +367,71 @@ function ConversationPanel({ id, stays }: { id: string; stays: Topic[] }) {
               séjour.
             </p>
           )}
-          <form
-            className="panel account-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (stale || busy || !draft.trim()) return;
-              void act(async () => {
-                await post(path + "/replies", {
-                  requestId,
-                  version: draftVersion,
-                  body: draft,
-                });
-                setDraft("");
-                setRequestId(crypto.randomUUID());
-                setNotice("Réponse envoyée.");
-              });
-            }}
-          >
-            <label>
-              Répondre à {data.recipient}
-              <textarea
-                rows={5}
-                required
-                maxLength={16000}
-                value={draft}
-                disabled={busy}
-                onChange={(e) => {
-                  if (!draft) setDraftVersion(data.version);
-                  setDraft(e.target.value);
+          {data.recipient !== reservationsAddress && (
+            <form
+              className="panel account-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (stale || busy || !draft.trim()) return;
+                void act(async () => {
+                  await post(path + "/replies", {
+                    requestId,
+                    version: draftVersion,
+                    body: draft,
+                  });
+                  setDraft("");
                   setRequestId(crypto.randomUUID());
-                  setNotice("");
-                }}
-              />
-            </label>
-            <small>
-              De : Chalet de la Pointe &lt;reservations@chaletdelapointe.com&gt;
-            </small>
-            {stale && !sentCurrent && (
-              <p role="status">
-                La conversation a changé.{" "}
-                <button
-                  type="button"
-                  className="text-link"
-                  onClick={() => {
-                    setDraftVersion(data.version);
+                  setNotice("Réponse envoyée.");
+                });
+              }}
+            >
+              <label>
+                Répondre à {data.recipient}
+                <textarea
+                  rows={5}
+                  required
+                  maxLength={16000}
+                  value={draft}
+                  disabled={busy}
+                  onChange={(e) => {
+                    if (!draft) setDraftVersion(data.version);
+                    setDraft(e.target.value);
                     setRequestId(crypto.randomUUID());
-                    setError("");
+                    setNotice("");
                   }}
+                />
+              </label>
+              <small>
+                De : Chalet de la Pointe
+                &lt;reservations@chaletdelapointe.com&gt;
+              </small>
+              {stale && !sentCurrent && (
+                <p role="status">
+                  La conversation a changé.{" "}
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => {
+                      setDraftVersion(data.version);
+                      setRequestId(crypto.randomUUID());
+                      setError("");
+                    }}
+                  >
+                    J’ai relu les derniers messages
+                  </button>
+                </p>
+              )}
+              {sentCurrent && <p role="status">Cette réponse a été envoyée.</p>}
+              <div>
+                <button
+                  className="action inline-flex items-center gap-2"
+                  disabled={busy || stale || !draft.trim() || !!sentCurrent}
                 >
-                  J’ai relu les derniers messages
+                  <Send size={15} /> Envoyer
                 </button>
-              </p>
-            )}
-            {sentCurrent && <p role="status">Cette réponse a été envoyée.</p>}
-            <div>
-              <button
-                className="action inline-flex items-center gap-2"
-                disabled={busy || stale || !draft.trim() || !!sentCurrent}
-              >
-                <Send size={15} /> Envoyer
-              </button>
-            </div>
-          </form>
+              </div>
+            </form>
+          )}
         </>
       )}
       {error && <p role="alert">{error}</p>}
