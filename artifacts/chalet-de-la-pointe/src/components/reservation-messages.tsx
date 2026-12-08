@@ -121,39 +121,50 @@ function MailImport({ onComplete }: { onComplete: () => Promise<unknown> }) {
   );
 }
 
-type Person = { name: string; email: string; topics: Topic[] };
+type Person = { name: string; emails: Set<string>; topics: Topic[] };
 const alphabet = new Intl.Collator("fr-CA", {
   sensitivity: "base",
   numeric: true,
 });
 
 function groupByPerson(topics: Topic[]) {
+  const namesByEmail = new Map<string, string>();
+  for (const topic of topics) {
+    const email = topic.email.trim().toLowerCase();
+    const name = topic.name.trim().replace(/\s+/g, " ");
+    if (
+      email &&
+      name &&
+      name.toLowerCase() !== email &&
+      !namesByEmail.has(email)
+    ) {
+      namesByEmail.set(email, name);
+    }
+  }
   const people = new Map<string, Person>();
   for (const topic of topics) {
     const email = topic.email.trim().toLowerCase();
-    const key = email || topic.id;
+    const name = namesByEmail.get(email) || email || topic.name.trim();
+    const key = name.normalize("NFC").toLocaleLowerCase("fr-CA") || topic.id;
     let person = people.get(key);
     if (!person) {
-      person = { name: email, email, topics: [] };
+      person = { name, emails: new Set(), topics: [] };
       people.set(key, person);
     }
-    const name = topic.name.trim();
-    if (person.name === email && name && name.toLowerCase() !== email)
-      person.name = name;
+    person.emails.add(email);
     person.topics.push(topic);
   }
-  return [...people.values()].sort(
-    (a, b) =>
-      alphabet.compare(a.name, b.name) || alphabet.compare(a.email, b.email),
-  );
+  return [...people.values()].sort((a, b) => alphabet.compare(a.name, b.name));
 }
 
 function TopicList({
   topics,
   byPerson = false,
+  showEmail = false,
 }: {
   topics: Topic[];
   byPerson?: boolean;
+  showEmail?: boolean;
 }) {
   return (
     <ul className="mail-inbox">
@@ -166,6 +177,7 @@ function TopicList({
             <span>
               <strong>{byPerson ? title(t) : t.name}</strong>
               {!byPerson && <small>{title(t)}</small>}
+              {showEmail && <small>{t.email}</small>}
               {(t.lastActivityAt || t.createdAt) && (
                 <small>
                   <time dateTime={t.lastActivityAt || t.createdAt}>
@@ -282,14 +294,20 @@ export function ReservationMessages({
       {byPerson ? (
         people.map((person) => (
           <section
-            key={person.email || person.topics[0].id}
+            key={person.name || person.topics[0].id}
             className="mail-person"
           >
             <header>
               <h3>{person.name}</h3>
-              {person.name !== person.email && <small>{person.email}</small>}
+              {person.emails.size === 1 && !person.emails.has(person.name) && (
+                <small>{person.topics[0].email}</small>
+              )}
             </header>
-            <TopicList topics={person.topics} byPerson />
+            <TopicList
+              topics={person.topics}
+              byPerson
+              showEmail={person.emails.size > 1}
+            />
           </section>
         ))
       ) : (
