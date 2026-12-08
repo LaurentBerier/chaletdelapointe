@@ -30,16 +30,21 @@ export default function TableauDeBord() {
     [, navigate] = useLocation(),
     search = useSearch();
   const content = useRef<HTMLElement>(null);
+  const params = new URLSearchParams(search);
+  const activeTab = params.get("onglet");
+  const byPerson = params.get("tri") === "personne";
+  params.delete("tri");
+  const panelSearch = params.toString();
   useEffect(() => {
     if (
       user?.accountStatus === "approved" &&
-      new URLSearchParams(search).has("onglet") &&
+      activeTab &&
       window.matchMedia("(max-width: 850px)").matches
     ) {
       content.current?.focus({ preventScroll: true });
       content.current?.scrollIntoView({ block: "start" });
     }
-  }, [search, user?.accountStatus]);
+  }, [activeTab, panelSearch, user?.accountStatus]);
   const requestId = reviewId(search);
   useEffect(() => {
     if (requestId) rememberReview(null);
@@ -102,7 +107,9 @@ export default function TableauDeBord() {
   const managementPanels = {
     approbations: <BookingList review />,
     sejours: <StaysPanel />,
-    messages: <ReservationMessages selected={new URLSearchParams(search).get("conversation")} />,
+    messages: (
+      <ReservationMessages selected={params.get("conversation")} byPerson={byPerson} />
+    ),
     comptes: <AccountsPanel requestId={requestId} />,
     chalet: <ChaletPanel />,
     blogue: <BlogPanel />,
@@ -154,7 +161,7 @@ export default function TableauDeBord() {
     })),
   ].filter((t) => t.visible);
   const selected =
-    tabs.find((t) => t.id === new URLSearchParams(search).get("onglet")) ??
+    tabs.find((t) => t.id === activeTab) ??
     tabs[0];
   return (
     <div className="dashboard">

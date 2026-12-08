@@ -33,8 +33,10 @@ type Conversation = {
   version: string;
 };
 const base = "/tableau-de-bord?onglet=messages";
-export const conversationHref = (id: string) =>
-  base + "&conversation=" + encodeURIComponent(id);
+const inboxHref = (byPerson: boolean) =>
+  byPerson ? base + "&tri=personne" : base;
+export const conversationHref = (id: string, byPerson = false) =>
+  inboxHref(byPerson) + "&conversation=" + encodeURIComponent(id);
 const dateTime = new Intl.DateTimeFormat("fr-CA", {
   timeZone: "America/Toronto",
   dateStyle: "medium",
@@ -119,8 +121,86 @@ function MailImport({ onComplete }: { onComplete: () => Promise<unknown> }) {
   );
 }
 
-export function ReservationMessages({ selected }: { selected: string | null }) {
+type Person = { name: string; email: string; topics: Topic[] };
+const alphabet = new Intl.Collator("fr-CA", {
+  sensitivity: "base",
+  numeric: true,
+});
+
+function groupByPerson(topics: Topic[]) {
+  const people = new Map<string, Person>();
+  for (const topic of topics) {
+    const email = topic.email.trim().toLowerCase();
+    const key = email || topic.id;
+    let person = people.get(key);
+    if (!person) {
+      person = { name: email, email, topics: [] };
+      people.set(key, person);
+    }
+    const name = topic.name.trim();
+    if (person.name === email && name && name.toLowerCase() !== email)
+      person.name = name;
+    person.topics.push(topic);
+  }
+  return [...people.values()].sort(
+    (a, b) =>
+      alphabet.compare(a.name, b.name) || alphabet.compare(a.email, b.email),
+  );
+}
+
+function TopicList({
+  topics,
+  byPerson = false,
+}: {
+  topics: Topic[];
+  byPerson?: boolean;
+}) {
+  return (
+    <ul className="mail-inbox">
+      {topics.map((t) => (
+        <li key={t.id}>
+          <Link
+            className="panel mail-row"
+            href={conversationHref(t.id, byPerson)}
+          >
+            <span>
+              <strong>{byPerson ? title(t) : t.name}</strong>
+              {!byPerson && <small>{title(t)}</small>}
+              {(t.lastActivityAt || t.createdAt) && (
+                <small>
+                  <time dateTime={t.lastActivityAt || t.createdAt}>
+                    {t.lastActivityAt ? "" : "Réservation créée le "}
+                    {dateTime.format(
+                      new Date((t.lastActivityAt || t.createdAt)!),
+                    )}
+                  </time>
+                </small>
+              )}
+            </span>
+            <span
+              className={
+                t.lastKind === "guest" ? "badge mail-awaiting" : "badge"
+              }
+            >
+              {status(t)}
+            </span>
+            <ChevronRight size={16} aria-hidden="true" />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ReservationMessages({
+  selected,
+  byPerson,
+}: {
+  selected: string | null;
+  byPerson: boolean;
+}) {
   const { user } = useAuth();
+  const [, navigate] = useLocation();
   const [search, setSearch] = useState("");
   const rows = useQuery({
     queryKey: ["reservation-inbox", user?.id],
@@ -129,26 +209,59 @@ export function ReservationMessages({ selected }: { selected: string | null }) {
   });
   if (selected)
     return (
-      <ConversationPanel key={selected} id={selected} stays={rows.data || []} />
+      <ConversationPanel
+        key={selected}
+        id={selected}
+        stays={rows.data || []}
+        byPerson={byPerson}
+      />
     );
-  const matches = (rows.data || []).filter((t) =>
+  const topics = rows.data || [];
+  const query = search.trim().toLocaleLowerCase("fr-CA");
+  const matches = (t: Topic) =>
     [t.name, t.email, title(t), status(t)]
       .join(" ")
-      .toLocaleLowerCase()
-      .includes(search.trim().toLocaleLowerCase()),
-  );
+      .toLocaleLowerCase("fr-CA")
+      .includes(query);
+  const people = byPerson
+    ? groupByPerson(topics)
+        .map((person) => ({
+          ...person,
+          topics: person.name.toLocaleLowerCase("fr-CA").includes(query)
+            ? person.topics
+            : person.topics.filter(matches),
+        }))
+        .filter((person) => person.topics.length)
+    : [];
+  const dated = byPerson ? [] : topics.filter(matches);
   return (
     <section className="mail-panel">
       <h2 className="section-title">Messages</h2>
-      <label className="account-form mail-search">
-        Rechercher une conversation
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Nom, courriel ou dates"
-        />
-      </label>
+      <div className="account-form mail-controls">
+        <label>
+          Rechercher une conversation
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Nom, courriel ou dates"
+          />
+        </label>
+        <label>
+          Classer par
+          <select
+            value={byPerson ? "personne" : "date"}
+            onChange={(e) =>
+              navigate(inboxHref(e.target.value === "personne"), {
+                replace: true,
+              })
+            }
+          >
+            <option value="date">Date du dernier échange</option>
+            <option value="personne">Personne (A à Z)</option>
+          </select>
+        </label>
+      </div>
       {user?.isAdmin && <MailImport onComplete={rows.refetch} />}
       {rows.isPending && <p role="status">Chargement…</p>}
       {rows.isError && (
@@ -159,48 +272,42 @@ export function ReservationMessages({ selected }: { selected: string | null }) {
           </button>
         </p>
       )}
-      {rows.isSuccess && !matches.length && (
+      {rows.isSuccess && !dated.length && !people.length && (
         <p className="panel">
           {search
             ? "Aucun résultat."
             : "Aucune réservation ni demande par courriel."}
         </p>
       )}
-      <ul className="mail-inbox">
-        {matches.map((t) => (
-          <li key={t.id}>
-            <Link className="panel mail-row" href={conversationHref(t.id)}>
-              <span>
-                <strong>{t.name}</strong>
-                <small>{title(t)}</small>
-                {(t.lastActivityAt || t.createdAt) && (
-                  <small>
-                    <time dateTime={t.lastActivityAt || t.createdAt}>
-                      {t.lastActivityAt ? "" : "Réservation créée le "}
-                      {dateTime.format(
-                        new Date((t.lastActivityAt || t.createdAt)!),
-                      )}
-                    </time>
-                  </small>
-                )}
-              </span>
-              <span
-                className={
-                  t.lastKind === "guest" ? "badge mail-awaiting" : "badge"
-                }
-              >
-                {status(t)}
-              </span>
-              <ChevronRight size={16} aria-hidden="true" />
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {byPerson ? (
+        people.map((person) => (
+          <section
+            key={person.email || person.topics[0].id}
+            className="mail-person"
+          >
+            <header>
+              <h3>{person.name}</h3>
+              {person.name !== person.email && <small>{person.email}</small>}
+            </header>
+            <TopicList topics={person.topics} byPerson />
+          </section>
+        ))
+      ) : (
+        <TopicList topics={dated} />
+      )}
     </section>
   );
 }
 
-function ConversationPanel({ id, stays }: { id: string; stays: Topic[] }) {
+function ConversationPanel({
+  id,
+  stays,
+  byPerson,
+}: {
+  id: string;
+  stays: Topic[];
+  byPerson: boolean;
+}) {
   const { user } = useAuth(),
     cache = useQueryClient(),
     [, navigate] = useLocation();
@@ -247,7 +354,10 @@ function ConversationPanel({ id, stays }: { id: string; stays: Topic[] }) {
   );
   return (
     <section className="mail-panel">
-      <Link href={base} className="text-link inline-flex items-center gap-2">
+      <Link
+        href={inboxHref(byPerson)}
+        className="text-link inline-flex items-center gap-2"
+      >
         <ArrowLeft size={16} /> Toutes les conversations
       </Link>
       {detail.isPending && <p role="status">Chargement…</p>}
@@ -277,7 +387,7 @@ function ConversationPanel({ id, stays }: { id: string; stays: Topic[] }) {
                 e.preventDefault();
                 void act(async () => {
                   await post(path + "/link", { reservationId: stay });
-                  navigate(conversationHref(stay));
+                  navigate(conversationHref(stay, byPerson));
                 });
               }}
             >
