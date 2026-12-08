@@ -1,4 +1,6 @@
 import { BookingAccessPanel } from "@/components/booking-access";
+import { ChaletRates } from "@/components/chalet-rates";
+import { formatChaletPrice } from "@/hooks/use-chalet-rates";
 import { FieldHeading } from "@/components/field-heading";
 import { CalendarDayButton, StayInspection, stayStyle } from "@/components/calendar-stay";
 import { stayDates } from "../../../../lib/shared/stay-dates";
@@ -9,7 +11,7 @@ import { DayPicker, type DateRange } from "react-day-picker";
 import { addMonths, differenceInCalendarDays, format, parseISO, startOfMonth } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { createReservation, getPublicCalendar, listProperties, type CalendarEntry } from "@workspace/api-client-react";
+import { createReservation, quoteReservation, getPublicCalendar, listProperties, type CalendarEntry } from "@workspace/api-client-react";
 import { useAuth } from "@/context/AuthContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 
@@ -109,6 +111,12 @@ export default function Calendrier() {
   const nights = range?.from && range.to ? differenceInCalendarDays(range.to, range.from) : 0;
   const conflicts = (start: string, end: string) => stays.some(s => start < s.endDate && s.startDate < end);
   const selectingEnd = !!checkIn && !checkOut && !editingArrival;
+  const quote = useQuery({
+    queryKey: ["stay-quote", chalet?.id, user?.id, user?.group, user?.accountStatus, checkIn, checkOut, guests],
+    enabled: !!chalet && !isLoading && user?.accountStatus === "approved" && nights > 0 &&
+      !editingArrival && !bookingWindowError(checkIn!, checkOut!) && !conflicts(checkIn!, checkOut!),
+    queryFn: () => quoteReservation({ propertyId: chalet!.id, startDate: checkIn!, endDate: checkOut!, guests }),
+  });
   function editArrival() {
     if (!range?.from) return;
     setMonth(startOfMonth(range.from));
@@ -193,6 +201,7 @@ export default function Calendrier() {
           </section>
           <aside className="p-5 border rounded-2xl bg-background">
             <p className="eyebrow">{chalet?.name}</p><h2 className="font-serif text-2xl text-primary">Votre séjour</h2>{chalet?.description && <p className="text-sm mt-2">{chalet.description}</p>}
+              <ChaletRates propertyId={chalet?.id} />
               <div className="my-4 space-y-2 text-sm">
                 <div className="flex items-baseline justify-between gap-2">
                   <dl><dt className="text-muted-foreground">Arrivée</dt><dd>{checkIn ? readable(checkIn) : "À choisir"}</dd></dl>
@@ -203,8 +212,14 @@ export default function Calendrier() {
               {user?.canBook && <label className="flex items-center justify-between">Voyageurs <select className="border rounded-md p-2" value={guests} onChange={e => setGuests(Number(e.target.value))}>
                 {Array.from({ length: chalet!.maxGuests }, (_, i) => <option key={i}>{i + 1}</option>)}</select></label>}
               {nights > 0 && <p className="mt-4">{nights} nuit{nights > 1 ? "s" : ""}</p>}
+              {nights > 0 && !editingArrival && user?.accountStatus === "approved" && <div className="mt-3 text-sm" aria-live="polite">
+                {quote.isError ? <p role="alert">Impossible de calculer le montant. <button className="underline" onClick={() => quote.refetch()}>Réessayer</button></p>
+                  : quote.isFetching ? <p>Calcul du montant…</p>
+                  : quote.data && <><p>{quote.data.nights} nuit{quote.data.nights > 1 ? "s" : ""} × {formatChaletPrice(quote.data.total / quote.data.nights)}</p>
+                    <p className="mt-2 font-semibold text-lg text-primary">Total du séjour : {formatChaletPrice(quote.data.total)}</p></>}
+              </div>}
               {user?.canBook ?
-              <button disabled={editingArrival || !nights || !!bookingWindowError(checkIn!, checkOut!) || conflicts(checkIn!, checkOut!) || booking.isPending} onClick={() => booking.mutate()} className="w-full bg-primary text-white rounded-lg p-3 mt-4 disabled:opacity-45">Demander la réservation</button>
+              <button disabled={editingArrival || !nights || !!bookingWindowError(checkIn!, checkOut!) || conflicts(checkIn!, checkOut!) || booking.isPending || !quote.isSuccess || quote.isFetching || quote.isRefetchError} onClick={() => booking.mutate()} className="w-full bg-primary text-white rounded-lg p-3 mt-4 disabled:opacity-45">Demander la réservation</button>
               : user ? <BookingAccessPanel compact/> : <Link className="block bg-primary text-white text-center px-4 py-3 mt-4 rounded-lg" href="/connexion" onClick={() => {
                 if (checkIn) localStorage.setItem(signInDatesKey, [checkIn, checkOut ?? "", Date.now()].join("|"));
                 else localStorage.removeItem(signInDatesKey);

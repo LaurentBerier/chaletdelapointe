@@ -19,7 +19,7 @@ router.get("/me", async (req, res) => {
   }
   if (!req.user) { res.status(401).json({ error: "Connexion requise." }); return; }
   const { id, name, email, isReservationAdmin, isAdmin, group, bookingAccess, hasPassword, canCancelOthers } = req.user!;
-  res.json({ id, name, email, accountStatus: req.user.accountStatus, declaredRelation: req.user.declaredRelation, canApprove: reviewsStays(req.user), canCancelOthers, isReservationAdmin, isAdmin, bookingAccess, hasPassword, canBook: mayBook(req.user!), isOwner: group === "proprietaire" });
+  res.json({ id, name, email, group, accountStatus: req.user.accountStatus, declaredRelation: req.user.declaredRelation, canApprove: reviewsStays(req.user), canCancelOthers, isReservationAdmin, isAdmin, bookingAccess, hasPassword, canBook: mayBook(req.user!), isOwner: group === "proprietaire" });
 });
 
 router.get("/reviews", requireApprover, async (_req, res) => {

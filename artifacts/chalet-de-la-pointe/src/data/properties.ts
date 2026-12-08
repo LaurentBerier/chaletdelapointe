@@ -20,7 +20,6 @@ export interface Property {
   city: string;
   province: string;
   country: string;
-  basePrice: number;
   coverImage: string;
   galleryImages: string[];
   amenities: AmenityItem[];
@@ -49,7 +48,6 @@ export const properties: Property[] = [
     city: "Saint-Mathieu-de-Rioux",
     province: "Québec",
     country: "Canada",
-    basePrice: 300,
     coverImage: aerialImg,
     galleryImages: [
       aerialImg,

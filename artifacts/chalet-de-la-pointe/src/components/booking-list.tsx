@@ -1,5 +1,6 @@
 import { cancelsOthersStays } from "../../../../lib/shared/reservation-roles";
 import { IllustratedNote } from "./field-heading";
+import { formatChaletPrice } from "@/hooks/use-chalet-rates";
 import { AdminCancelStay, CancelOwnStay } from "./cancel-stay";
 import { CalendarDays } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,7 +16,7 @@ import { ownerRequest, useAuth } from "@/context/AuthContext";
 type Stay = Pick<
   Reservation,
   "id" | "startDate" | "endDate" | "guests" | "status"
-> & { ownerName?: string };
+> & { ownerName?: string; total?: number };
 const labels: Record<ReservationStatus, string> = {
   draft: "Brouillon",
   pending_payment: "En attente de paiement",
@@ -96,6 +97,7 @@ export function BookingList({ review = false }: { review?: boolean }) {
               {s.ownerName && s.ownerName + " · "}
               {s.guests} voyageur{s.guests > 1 && "s"}
             </p>
+            {!review && s.total !== undefined && s.total > 0 && <p className="text-sm my-2 font-medium">Montant du séjour : {formatChaletPrice(s.total)}</p>}
             {review && s.status === "pending_approval" && (
               <div className="flex gap-3">
                 <button

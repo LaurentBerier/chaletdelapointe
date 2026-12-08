@@ -13,7 +13,7 @@ import {
 } from "../../../../lib/api-zod/src/index.js";
 import { cancelStay } from "../lib/cancel-stay.js";
 import { requireAccount, requireBookingAccess } from "../middlewares/auth.js";
-import { calculateReservationPrice, validateStay, PricingError } from "../lib/pricing.js";
+import { calculateReservationPrice, PricingError } from "../lib/pricing.js";
 import { deliverBookingEmails, reviewUrl } from "../lib/booking-email.js";
 import { toIsoDate } from "../lib/dates.js";
 
@@ -36,7 +36,7 @@ function isOverlapError(err: unknown): boolean {
   return false;
 }
 
-router.post("/reservations/quote", async (req: Request, res): Promise<void> => {
+router.post("/reservations/quote", requireAccount, async (req: Request, res): Promise<void> => {
   const parsed = QuoteReservationBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -95,7 +95,8 @@ router.post("/reservations", requireBookingAccess, async (req, res): Promise<voi
   }
   const owner = req.user!;
   try {
-    const nights = await validateStay(propertyId, startIso, endIso, guests);
+    const price = await calculateReservationPrice({ propertyId, startDate: startIso,
+      endDate: endIso, guests, user: owner });
     const created = await db.transaction(async (tx) => {
       const approvers = await tx.select({ email: usersTable.email }).from(usersTable).where(and(
         eq(usersTable.group, "proprietaire"), eq(usersTable.canApprove, true), eq(usersTable.isDisabled, false), isNotNull(usersTable.authUserId)
@@ -106,7 +107,8 @@ router.post("/reservations", requireBookingAccess, async (req, res): Promise<voi
       }
       const [stay] = await tx.insert(reservationsTable).values({
         propertyId, userId: owner.id, startDate: startIso, endDate: endIso,
-        guests, nights, subtotal: 0, discountAmount: 0, total: 0, seasonBreakdown: [],
+        guests, nights: price.nights, subtotal: price.subtotal,
+        discountAmount: price.discountAmount, total: price.total, seasonBreakdown: price.seasonBreakdown,
         status: "pending_approval", notes: notes ?? null,
       }).returning();
       await tx.insert(bookingEmailsTable).values(approvers.map(({ email }) => ({

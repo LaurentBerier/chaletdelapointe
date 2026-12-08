@@ -9,6 +9,7 @@ import {
 } from "../../../../lib/db/src/index.js";
 import { eachNight, diffNights } from "./dates.js";
 import { bookingWindowError } from "../../../../lib/shared/booking-window.js";
+import { CHALET_SLUG, rateForGroup } from "./chalet-rates.js";
 
 export interface PriceComputation {
   nights: number;
@@ -37,6 +38,18 @@ export async function calculateReservationPrice(args: {
   const { propertyId, startDate, endDate, guests, user } = args;
 
   const nights = await validateStay(propertyId, startDate, endDate, guests);
+
+  const [property] = await db.select({ slug: propertiesTable.slug }).from(propertiesTable)
+    .where(eq(propertiesTable.id, propertyId)).limit(1);
+  if (property.slug === CHALET_SLUG) {
+    if (!user || user.accountStatus !== "approved" || user.isDisabled) {
+      throw new PricingError("Un compte approuvé est requis pour consulter les tarifs.", 403);
+    }
+    const total = nights * rateForGroup(user.group).amount;
+    // Flat nightly rates have no seasonal discount or public reference price.
+    return { nights, subtotal: total, discountAmount: 0, total,
+      appliedGroup: user.group, seasonBreakdown: [] };
+  }
 
   const seasons = await db
     .select()

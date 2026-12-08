@@ -24,6 +24,7 @@ import { setAuthTokenGetter } from "@workspace/api-client-react";
 interface Owner {
   id: string;
   email: string;
+  group?: "proprietaire" | "ancien_proprietaire" | "famille" | "ami" | "public";
   accountStatus: AccountStatus;
   declaredRelation: Relationship | null;
   isOwner: boolean;

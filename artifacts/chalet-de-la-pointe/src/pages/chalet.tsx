@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { listProperties } from "@workspace/api-client-react";
+import { ChaletRates } from "@/components/chalet-rates";
 import { useState, useCallback, useEffect } from "react";
 import { motion } from "framer-motion";
 import useEmblaCarousel from "embla-carousel-react";
@@ -261,6 +262,7 @@ export default function Chalet() {
               className="sticky top-32 bg-card border border-border shadow-xl rounded-2xl p-6"
             >
               <h2 className="font-serif text-2xl mb-4">Votre séjour au chalet</h2>
+              <ChaletRates propertyId={listing?.id} />
               <p className="text-muted-foreground mb-6">Choisissez vos nuits et le nombre de voyageurs dans le calendrier.</p>
               <Link href="/calendrier" className="block rounded-lg bg-primary text-white text-center py-3" data-testid="button-request-reservation">Voir les disponibilités</Link>
             </motion.div>
