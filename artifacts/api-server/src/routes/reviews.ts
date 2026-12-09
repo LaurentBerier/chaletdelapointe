@@ -3,7 +3,8 @@ import { reviewsStays } from "../../../../lib/shared/reservation-roles.js";
 import { mayBook } from "../../../../lib/db/src/booking-access.js";
 import { stayDates } from "../../../../lib/shared/stay-dates.js";
 import { Router, type IRouter } from "express";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db, reservationsTable as stays, usersTable, adminActionsTable, bookingEmailsTable } from "../../../../lib/db/src/index.js";
 import { requireApprover } from "../middlewares/auth.js";
 import { deliverBookingEmails } from "../lib/booking-email.js";
@@ -24,10 +25,25 @@ router.get("/me", async (req, res) => {
 
 router.get("/reviews", requireApprover, async (_req, res) => {
   await deliverBookingEmails();
+  const approver = alias(usersTable, "refusal_approver");
+  const refusal = db.select({
+    name: approver.name,
+    reason: adminActionsTable.reason,
+  }).from(adminActionsTable)
+    .innerJoin(approver, eq(approver.id, adminActionsTable.adminUserId))
+    .where(and(
+      eq(adminActionsTable.reservationId, stays.id),
+      eq(stays.status, "rejected"),
+      sql`${adminActionsTable.details}->>'decision' = 'reject'`,
+    ))
+    .orderBy(desc(adminActionsTable.createdAt), desc(adminActionsTable.id))
+    .limit(1).as("refusal");
   res.json(await db.select({
     id: stays.id, startDate: stays.startDate, endDate: stays.endDate,
     guests: stays.guests, ownerName: usersTable.name, status: stays.status,
+    refusalBy: refusal.name, refusalReason: refusal.reason,
   }).from(stays).innerJoin(usersTable, eq(usersTable.id, stays.userId))
+    .leftJoinLateral(refusal, sql`true`)
     .orderBy(desc(stays.createdAt)));
 });
 
@@ -38,6 +54,11 @@ router.post("/reviews/:id", requireApprover, async (req, res) => {
     res.status(400).json({ error: "Décision invalide." }); return;
   }
   const approved = decision === "approve";
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  if (!approved && (!reason || reason.length > 500)) {
+    res.status(400).json({ error: "Indiquez un motif de refus de 500 caractères maximum." });
+    return;
+  }
   const status = approved ? "confirmed" : "rejected";
   const updated = await db.transaction(async (tx) => {
     const [stay] = await tx.update(stays).set({ status }).where(and(
@@ -47,12 +68,13 @@ router.post("/reviews/:id", requireApprover, async (req, res) => {
     const [owner] = await tx.select().from(usersTable).where(eq(usersTable.id, stay.userId));
     await tx.insert(adminActionsTable).values({
       adminUserId: req.user!.id, actionType: approved ? "confirm" : "cancel",
-      reservationId: stay.id, details: { decision, previousStatus: "pending_approval" },
+      reservationId: stay.id, reason: approved ? null : reason, details: { decision, previousStatus: "pending_approval" },
     });
     const subject = "Chalet St-Mathieu · Demande " + (approved ? "approuvée" : "refusée");
     await tx.insert(bookingEmailsTable).values({
       reservationId: stay.id, recipient: owner.email, subject,
-      body: "Votre séjour : " + stayDates(stay.startDate,stay.endDate) + ".",
+      body: "Votre séjour : " + stayDates(stay.startDate, stay.endDate) + "."
+        + (approved ? "" : "\n\nMotif du refus : " + reason),
     });
     return true;
   });
