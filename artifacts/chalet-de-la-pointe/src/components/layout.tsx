@@ -64,10 +64,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
             : "bg-transparent py-6"
         }`}
       >
-        <div className="container mx-auto px-6 md:px-12 flex items-center justify-between">
+        <div className="container mx-auto px-4 sm:px-6 md:px-12 flex items-center justify-between gap-3">
           <Link
             href="/"
-            className={`text-2xl font-serif tracking-tight font-medium transition-colors ${textColor}`}
+            className={`min-w-0 text-xl sm:text-2xl leading-tight font-serif tracking-tight font-medium transition-colors ${textColor}`}
             data-testid="link-logo"
           >
             Chalet de la Pointe
@@ -111,7 +111,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
           {/* Mobile toggle */}
           <button
-            className={`lg:hidden p-2 -mr-2 inline-flex items-center gap-2 transition-colors ${headerTransparent ? "text-white" : "text-foreground"}`}
+            className={`lg:hidden shrink-0 p-2 -mr-2 inline-flex items-center gap-2 transition-colors ${headerTransparent ? "text-white" : "text-foreground"}`}
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             data-testid="button-mobile-menu"
             aria-label="Menu principal" aria-expanded={mobileMenuOpen}
@@ -155,7 +155,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         )}
       </AnimatePresence>
 
-      <main className="flex-1 w-full flex flex-col">
+      <main className="flex-1 w-full min-w-0 flex flex-col">
         {children}
       </main>
 
@@ -174,7 +174,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <p>Saint-Mathieu-de-Rioux</p>
                 <p>Bas-Saint-Laurent, Québec</p>
                 <p>Canada</p>
-                <p className="mt-2">reservations@chaletdelapointe.com</p>
+                <p className="mt-2 [overflow-wrap:anywhere]">reservations@chaletdelapointe.com</p>
               </address>
             </div>
             <div>

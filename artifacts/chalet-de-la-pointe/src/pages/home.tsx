@@ -12,8 +12,8 @@ export default function Home() {
   return (
     <div className="w-full">
       {/* Hero Section */}
-      <section className="relative h-[100dvh] min-h-[600px] w-full flex items-center justify-center pb-24">
-        <div className="absolute inset-0 z-0">
+      <section className="relative min-h-[100svh] w-full flex flex-col items-center justify-center gap-8 px-4 pb-8 pt-28 sm:px-6 md:gap-12 md:pb-12 md:pt-32">
+        <div className="absolute inset-0 z-0 overflow-hidden">
           <motion.img
             initial={{ scale: 1.05 }}
             animate={{ scale: 1 }}
@@ -26,12 +26,12 @@ export default function Home() {
           <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent opacity-80" />
         </div>
 
-        <div className="relative z-10 text-center text-white px-6 mt-16 max-w-4xl">
+        <div className="relative z-10 w-full min-w-0 max-w-4xl text-center text-white">
           <motion.p
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2, duration: 0.8 }}
-            className="text-sm md:text-base tracking-[0.2em] uppercase mb-6 text-white/80"
+            className="text-xs sm:text-sm md:text-base tracking-[0.2em] uppercase mb-6 text-white/80"
           >
             Saint-Mathieu-de-Rioux, Québec
           </motion.p>
@@ -39,7 +39,7 @@ export default function Home() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.4, duration: 0.8 }}
-            className="text-5xl md:text-7xl lg:text-8xl font-serif font-medium mb-6 leading-tight drop-shadow-lg"
+            className="text-[clamp(2.25rem,10vw,3rem)] md:text-7xl lg:text-8xl font-serif font-medium mb-6 leading-tight drop-shadow-lg"
           >
             Sur la pointe,<br />face au lac
           </motion.h1>
@@ -47,7 +47,7 @@ export default function Home() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.55, duration: 0.8 }}
-            className="text-lg md:text-xl text-white/90 mb-10 max-w-2xl mx-auto font-light"
+            className="text-base sm:text-lg md:text-xl text-white/90 mb-8 md:mb-10 max-w-2xl mx-auto font-light"
           >
             L'unique chalet posé sur sa propre pointe du lac Saint-Mathieu, vue directe sur l'eau et plage de sable privée.
           </motion.p>
@@ -71,24 +71,24 @@ export default function Home() {
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.9, duration: 0.8 }}
-          className="absolute bottom-12 w-full px-6 flex justify-center z-20"
+          className="relative z-20 w-full min-w-0 max-w-3xl"
         >
-          <Link href="/calendrier" aria-label="Choisir les dates et les voyageurs" className="backdrop-blur-md bg-white/20 border border-white/30 rounded-full shadow-2xl p-2 max-w-3xl w-full flex items-center">
-            <div className="flex-1 px-6 text-left border-r border-white/20 hover:bg-white/10 rounded-l-full py-2 transition-colors">
+          <Link href="/calendrier" aria-label="Choisir les dates et les voyageurs" className="grid w-full min-w-0 grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)] items-center backdrop-blur-md bg-black/25 border border-white/30 rounded-2xl sm:rounded-full shadow-2xl p-2 text-left [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+            <div className="min-w-0 px-4 sm:px-6 border-b sm:border-b-0 sm:border-r border-white/20 hover:bg-white/10 rounded-t-xl sm:rounded-t-none sm:rounded-l-full py-3 transition-colors">
               <div className="text-[10px] font-bold text-white mb-1 uppercase tracking-wider">Destination</div>
-              <div className="text-sm text-white/90 truncate">Saint-Mathieu-de-Rioux</div>
+              <div className="text-sm text-white/90">Saint-Mathieu-de-Rioux</div>
             </div>
-            <div className="flex-1 px-6 text-left border-r border-white/20 hover:bg-white/10 py-2 transition-colors">
+            <div className="min-w-0 px-4 sm:px-6 border-b sm:border-b-0 sm:border-r border-white/20 hover:bg-white/10 py-3 transition-colors">
               <div className="text-[10px] font-bold text-white mb-1 uppercase tracking-wider">Dates</div>
-              <div className="text-sm text-white/70 truncate">Choisir les dates</div>
+              <div className="text-sm text-white/90">Choisir les dates</div>
             </div>
-            <div className="flex-1 pl-6 pr-2 flex items-center justify-between hover:bg-white/10 rounded-r-full py-2 transition-colors cursor-pointer">
-              <div>
+            <div className="min-w-0 pl-4 sm:pl-6 pr-2 flex items-center justify-between gap-3 hover:bg-white/10 rounded-b-xl sm:rounded-b-none sm:rounded-r-full py-3 transition-colors">
+              <div className="min-w-0">
                 <div className="text-[10px] font-bold text-white mb-1 uppercase tracking-wider">Voyageurs</div>
-                <div className="text-sm text-white/70 truncate">Ajouter des voyageurs</div>
+                <div className="text-sm text-white/90">Ajouter des voyageurs</div>
               </div>
-              <div className="bg-primary text-white p-3 rounded-full hover:bg-primary/90 transition-colors ml-4 shrink-0 shadow-lg" data-testid="button-search-hero">
-                <Search className="w-5 h-5" />
+              <div className="bg-primary text-white p-3 rounded-full hover:bg-primary/90 transition-colors shrink-0 shadow-lg" data-testid="button-search-hero">
+                <Search className="w-5 h-5" aria-hidden="true" />
               </div>
             </div>
           </Link>
@@ -194,13 +194,13 @@ export default function Home() {
           >
             <img src={salleAMangerImg} alt="Salle à manger avec vue sur le lac" className="w-full h-full object-cover" />
           </motion.div>
-          <div className="w-full md:w-1/2 bg-secondary flex items-center justify-center p-12 md:p-24">
+          <div className="w-full min-w-0 md:w-1/2 bg-secondary flex items-center justify-center px-6 py-12 sm:p-12 lg:p-24">
             <motion.div
               initial={{ opacity: 0, x: 20 }}
               whileInView={{ opacity: 1, x: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.8 }}
-              className="max-w-md"
+              className="w-full min-w-0 max-w-md"
             >
               <h3 className="text-2xl md:text-4xl font-serif text-primary mb-6">Charme authentique</h3>
               <p className="text-secondary-foreground/80 mb-8 leading-relaxed">
