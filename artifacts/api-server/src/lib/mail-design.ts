@@ -11,7 +11,7 @@ export function bookingHtml(subject: string, body: string, url?: string) {
   return chaletEmail({
     category: review ? "Comité d’approbation" : "Votre réservation",
     title: subject.split(" · ").pop() || subject,
-    message: body.split("\n\nExaminer la demande :")[0],
+    message: review ? body.split("\n\nExaminer la demande :")[0] : body,
     button: review ? "Examiner la demande" : "Voir mon séjour",
     href,
     note: "Une question sur ce séjour ? Répondez simplement à ce courriel.",
