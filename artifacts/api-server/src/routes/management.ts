@@ -121,11 +121,10 @@ router.post(
       (req.body?.isAdmin ||
         req.body?.isReservationAdmin ||
         req.body?.canCancelOthers ||
-        (decision === "approve" &&
-          (group !== "public" || canApprove !== false)))
+        (decision === "approve" && canApprove !== false))
     ) {
       res.status(403).json({
-        error: "Seul le super administrateur peut attribuer les rôles.",
+        error: "Seul le super administrateur peut déléguer des permissions.",
       });
       return;
     }

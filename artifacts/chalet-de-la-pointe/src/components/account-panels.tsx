@@ -1,6 +1,7 @@
 import { conversationHref } from "./reservation-messages";
 import {
   relationshipLabel,
+  suggestedRegistrationGroup,
   type Relationship,
   type AccountStatus,
 } from "../../../../lib/shared/membership";
@@ -274,7 +275,9 @@ function RegistrationCard({ a }: { a: Account }) {
   const { user } = useAuth();
   const op = useAction(),
     cache = useQueryClient();
-  const [group, setGroup] = useState("public"),
+  const [group, setGroup] = useState<string>(() =>
+      suggestedRegistrationGroup(a.declaredRelation),
+    ),
     [canBook, setBook] = useState(false),
     [canApprove, setApprove] = useState(false);
   const decide = (decision: "approve" | "deny") =>
@@ -287,7 +290,8 @@ function RegistrationCard({ a }: { a: Account }) {
             ? {
                 group,
                 canBook,
-                canApprove: group === "proprietaire" && canApprove,
+                canApprove:
+                  !!user?.isAdmin && group === "proprietaire" && canApprove,
               }
             : {}),
         });
@@ -308,29 +312,22 @@ function RegistrationCard({ a }: { a: Account }) {
         </p>
       ) : (
         <>
-          {user?.isAdmin ? (
-            <label>
-              Rôle à attribuer
-              <select
-                value={group}
-                onChange={(e) => {
-                  setGroup(e.target.value);
-                  setApprove(false);
-                }}
-              >
-                {Object.entries(groups).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <p>
-              Le compte sera ouvert comme membre. Le super administrateur
-              attribue les rôles.
-            </p>
-          )}
+          <label>
+            Rôle à attribuer
+            <select
+              value={group}
+              onChange={(e) => {
+                setGroup(e.target.value);
+                setApprove(false);
+              }}
+            >
+              {Object.entries(groups).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
           {group === "proprietaire" && (
             <p>
               Un propriétaire voit les noms associés aux séjours en attente et
@@ -345,7 +342,7 @@ function RegistrationCard({ a }: { a: Account }) {
             />{" "}
             Autoriser à faire des réservations
           </label>
-          {group === "proprietaire" && (
+          {user?.isAdmin && group === "proprietaire" && (
             <label className="check">
               <input
                 type="checkbox"

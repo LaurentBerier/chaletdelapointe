@@ -11,3 +11,14 @@ export const isRelationship = (value: unknown): value is Relationship =>
 export function relationshipLabel(value: unknown) {
   return isRelationship(value) ? relationships[value] : "Non précisé";
 }
+
+const registrationGroups = {
+  proprietaire: "proprietaire",
+  ancien_proprietaire: "ancien_proprietaire",
+  ami_famille: "ami",
+  location: "public",
+} as const satisfies Record<Relationship, string>;
+
+export function suggestedRegistrationGroup(relation: unknown) {
+  return isRelationship(relation) ? registrationGroups[relation] : "public";
+}
