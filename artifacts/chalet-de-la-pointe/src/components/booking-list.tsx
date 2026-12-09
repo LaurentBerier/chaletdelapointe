@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   AlertDialog,
-  AlertDialogTrigger,
   AlertDialogContent,
   AlertDialogTitle,
   AlertDialogDescription,
@@ -32,8 +31,8 @@ type Stay = Pick<
 > & {
   ownerName?: string;
   total?: number;
-  refusalBy?: string | null;
-  refusalReason?: string | null;
+  reviewedBy?: string | null;
+  reviewNote?: string | null;
 };
 const labels: Record<ReservationStatus, string> = {
   draft: "Brouillon",
@@ -54,7 +53,11 @@ export function BookingList({ review = false }: { review?: boolean }) {
     refetchInterval: 30000,
     queryFn: () => (review ? ownerRequest("/reviews") : listMyReservations()),
   });
-  const [refusingId, setRefusingId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{
+    stay: Stay;
+    decision: "approve" | "reject";
+  } | null>(null);
+  const refusing = selection?.decision === "reject";
   const [reason, setReason] = useState("");
   const decide = useMutation({
     mutationFn: ({ id, decision, reason }: {
@@ -66,7 +69,7 @@ export function BookingList({ review = false }: { review?: boolean }) {
         method: "POST",
         body: JSON.stringify({ decision, reason }),
       }),
-    onSuccess: () => setRefusingId(null),
+    onSuccess: () => setSelection(null),
     onSettled: async () => {
       await cache.invalidateQueries({ queryKey: ["bookings"] });
       await cache.invalidateQueries({ queryKey: ["availability"] });
@@ -92,7 +95,7 @@ export function BookingList({ review = false }: { review?: boolean }) {
           </button>
         </p>
       )}
-      {decide.isError && !refusingId && <p role="alert">{decide.error.message}</p>}
+      {decide.isError && !selection && <p role="alert">{decide.error.message}</p>}
       {rows.data?.length === 0 && (
         <IllustratedNote kind="canoe">
           <h3>
@@ -125,72 +128,29 @@ export function BookingList({ review = false }: { review?: boolean }) {
             {!review && s.total !== undefined && s.total > 0 && <p className="text-sm my-2 font-medium">Montant du séjour : {formatChaletPrice(s.total)}</p>}
             {review && s.status === "pending_approval" && (
               <div className="flex gap-3">
-                <button
-                  disabled={decide.isPending}
-                  onClick={() =>
-                    decide.mutate({ id: s.id, decision: "approve" })
-                  }
-                  className="rounded bg-primary text-white px-4 py-2"
-                >
-                  Approuver
-                </button>
-                <AlertDialog
-                  open={refusingId === s.id}
-                  onOpenChange={(open) => {
-                    if (decide.isPending) return;
-                    decide.reset();
-                    setReason("");
-                    setRefusingId(open ? s.id : null);
-                  }}
-                >
-                  <AlertDialogTrigger asChild>
-                    <button type="button" disabled={decide.isPending} className="rounded border px-4 py-2">
-                      Refuser
-                    </button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent className="w-[calc(100%-2rem)] rounded-xl">
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Refuser cette demande ?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        {s.ownerName && s.ownerName + " · "}
-                        {stayDates(s.startDate, s.endDate)}. Le motif sera envoyé par courriel.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <div className="space-y-2">
-                      <label htmlFor={`refusal-reason-${s.id}`} className="text-sm font-medium">
-                        Motif du refus (obligatoire)
-                      </label>
-                      <Textarea
-                        id={`refusal-reason-${s.id}`}
-                        value={reason}
-                        onChange={(event) => setReason(event.target.value)}
-                        maxLength={500}
-                        disabled={decide.isPending}
-                        required
-                      />
-                    </div>
-                    {decide.isError && <p role="alert">{decide.error.message}</p>}
-                    <AlertDialogFooter>
-                      <AlertDialogCancel disabled={decide.isPending}>Retour</AlertDialogCancel>
-                      <AlertDialogAction
-                        className="bg-[#8b3932] text-white hover:bg-[#742f29]"
-                        disabled={decide.isPending || !reason.trim()}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          decide.mutate({ id: s.id, decision: "reject", reason: reason.trim() });
-                        }}
-                      >
-                        {decide.isPending ? "Refus en cours…" : "Confirmer le refus"}
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
+                {(["approve", "reject"] as const).map((decision) => (
+                  <button
+                    key={decision}
+                    type="button"
+                    disabled={decide.isPending}
+                    className={decision === "approve"
+                      ? "rounded bg-primary text-white px-4 py-2"
+                      : "rounded border px-4 py-2"}
+                    onClick={() => {
+                      decide.reset();
+                      setReason("");
+                      setSelection({ stay: s, decision });
+                    }}
+                  >
+                    {decision === "approve" ? "Approuver" : "Refuser"}
+                  </button>
+                ))}
               </div>
             )}
-            {review && s.status === "rejected" && s.refusalBy && (
+            {review && s.reviewedBy && (
               <div className="space-y-1 text-sm">
-                <p><strong>Refusée par</strong> {s.refusalBy}</p>
-                {s.refusalReason && <p className="whitespace-pre-wrap">{s.refusalReason}</p>}
+                <p><strong>{s.status === "rejected" ? "Refusée par" : "Approuvée par"}</strong> {s.reviewedBy}</p>
+                {s.reviewNote && <p className="whitespace-pre-wrap">{s.reviewNote}</p>}
               </div>
             )}
             {!review && <CancelOwnStay stay={s} />}
@@ -199,6 +159,57 @@ export function BookingList({ review = false }: { review?: boolean }) {
           </li>
         ))}
       </ul>
+      {selection && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !decide.isPending) {
+              decide.reset();
+              setSelection(null);
+            }
+          }}
+        >
+          <AlertDialogContent className="w-[calc(100%-2rem)] rounded-xl">
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {refusing ? "Refuser cette demande ?" : "Approuver cette demande ?"}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {selection.stay.ownerName && selection.stay.ownerName + " · "}
+                {stayDates(selection.stay.startDate, selection.stay.endDate)}.
+                Le texte saisi sera envoyé par courriel.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="space-y-2">
+              <label htmlFor="booking-decision-note" className="text-sm font-medium">
+                {refusing ? "Motif du refus (obligatoire)" : "Note (facultative)"}
+              </label>
+              <Textarea
+                id="booking-decision-note"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                maxLength={500}
+                disabled={decide.isPending}
+                required={refusing}
+              />
+            </div>
+            {decide.isError && <p role="alert">{decide.error.message}</p>}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={decide.isPending}>Retour</AlertDialogCancel>
+              <AlertDialogAction
+                className={refusing ? "bg-[#8b3932] text-white hover:bg-[#742f29]" : undefined}
+                disabled={decide.isPending || (refusing && !reason.trim())}
+                onClick={(event) => {
+                  event.preventDefault();
+                  decide.mutate({ id: selection.stay.id, decision: selection.decision, reason: reason.trim() });
+                }}
+              >
+                {decide.isPending ? "Enregistrement…" : refusing ? "Confirmer le refus" : "Confirmer l’approbation"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </section>
   );
 }
