@@ -1,3 +1,16 @@
+import { useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogTrigger,
+  AlertDialogContent,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogHeader,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from "./ui/alert-dialog";
+import { Textarea } from "./ui/textarea";
 import { cancelsOthersStays } from "../../../../lib/shared/reservation-roles";
 import { IllustratedNote } from "./field-heading";
 import { formatChaletPrice } from "@/hooks/use-chalet-rates";
@@ -16,7 +29,12 @@ import { ownerRequest, useAuth } from "@/context/AuthContext";
 type Stay = Pick<
   Reservation,
   "id" | "startDate" | "endDate" | "guests" | "status"
-> & { ownerName?: string; total?: number };
+> & {
+  ownerName?: string;
+  total?: number;
+  refusalBy?: string | null;
+  refusalReason?: string | null;
+};
 const labels: Record<ReservationStatus, string> = {
   draft: "Brouillon",
   pending_payment: "En attente de paiement",
@@ -36,12 +54,19 @@ export function BookingList({ review = false }: { review?: boolean }) {
     refetchInterval: 30000,
     queryFn: () => (review ? ownerRequest("/reviews") : listMyReservations()),
   });
+  const [refusingId, setRefusingId] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
   const decide = useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: string }) =>
+    mutationFn: ({ id, decision, reason }: {
+      id: string;
+      decision: "approve" | "reject";
+      reason?: string;
+    }) =>
       ownerRequest("/reviews/" + id, {
         method: "POST",
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify({ decision, reason }),
       }),
+    onSuccess: () => setRefusingId(null),
     onSettled: async () => {
       await cache.invalidateQueries({ queryKey: ["bookings"] });
       await cache.invalidateQueries({ queryKey: ["availability"] });
@@ -67,7 +92,7 @@ export function BookingList({ review = false }: { review?: boolean }) {
           </button>
         </p>
       )}
-      {decide.isError && <p role="alert">{decide.error.message}</p>}
+      {decide.isError && !refusingId && <p role="alert">{decide.error.message}</p>}
       {rows.data?.length === 0 && (
         <IllustratedNote kind="canoe">
           <h3>
@@ -109,15 +134,63 @@ export function BookingList({ review = false }: { review?: boolean }) {
                 >
                   Approuver
                 </button>
-                <button
-                  disabled={decide.isPending}
-                  onClick={() =>
-                    decide.mutate({ id: s.id, decision: "reject" })
-                  }
-                  className="rounded border px-4 py-2"
+                <AlertDialog
+                  open={refusingId === s.id}
+                  onOpenChange={(open) => {
+                    if (decide.isPending) return;
+                    decide.reset();
+                    setReason("");
+                    setRefusingId(open ? s.id : null);
+                  }}
                 >
-                  Refuser
-                </button>
+                  <AlertDialogTrigger asChild>
+                    <button type="button" disabled={decide.isPending} className="rounded border px-4 py-2">
+                      Refuser
+                    </button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent className="w-[calc(100%-2rem)] rounded-xl">
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Refuser cette demande ?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        {s.ownerName && s.ownerName + " · "}
+                        {stayDates(s.startDate, s.endDate)}. Le motif sera envoyé par courriel.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <div className="space-y-2">
+                      <label htmlFor={`refusal-reason-${s.id}`} className="text-sm font-medium">
+                        Motif du refus (obligatoire)
+                      </label>
+                      <Textarea
+                        id={`refusal-reason-${s.id}`}
+                        value={reason}
+                        onChange={(event) => setReason(event.target.value)}
+                        maxLength={500}
+                        disabled={decide.isPending}
+                        required
+                      />
+                    </div>
+                    {decide.isError && <p role="alert">{decide.error.message}</p>}
+                    <AlertDialogFooter>
+                      <AlertDialogCancel disabled={decide.isPending}>Retour</AlertDialogCancel>
+                      <AlertDialogAction
+                        className="bg-[#8b3932] text-white hover:bg-[#742f29]"
+                        disabled={decide.isPending || !reason.trim()}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          decide.mutate({ id: s.id, decision: "reject", reason: reason.trim() });
+                        }}
+                      >
+                        {decide.isPending ? "Refus en cours…" : "Confirmer le refus"}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
+            )}
+            {review && s.status === "rejected" && s.refusalBy && (
+              <div className="space-y-1 text-sm">
+                <p><strong>Refusée par</strong> {s.refusalBy}</p>
+                {s.refusalReason && <p className="whitespace-pre-wrap">{s.refusalReason}</p>}
               </div>
             )}
             {!review && <CancelOwnStay stay={s} />}
