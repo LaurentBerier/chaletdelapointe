@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/context/AuthContext";
 import { Layout } from "@/components/layout";
+import { NavigationScroll } from "@/components/navigation-scroll";
 import { ProtectedRoute } from "@/components/protected-route";
 import Home from "@/pages/home";
 import Proprietes from "@/pages/proprietes";
@@ -47,6 +48,7 @@ function App() {
       <TooltipProvider>
         <AuthProvider>
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+            <NavigationScroll />
             <Layout>
               <Router />
             </Layout>
